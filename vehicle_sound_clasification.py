@@ -14,6 +14,9 @@ from torchsummary import summary
 import torchvision
 from tqdm.auto import tqdm
 from timeit import default_timer as timer
+import random
+import time
+import sounddevice as sd
 
 
 def load_wav_files(dir_path: str | Path):
@@ -101,3 +104,26 @@ def log_mel(wave_form, sr):
 
     return log_mel_spectrogram
 
+def play_samples_by_class(df):
+    if df.empty:
+        print("No audio files found to play.")
+        return
+
+    samples_per_class= 3,
+    rng = random.Random()
+
+    for class_name, group in df.groupby("class_name", sort=True):
+        n_to_pick = min(samples_per_class, len(group))
+        if n_to_pick < samples_per_class:
+            print(
+                f"[{class_name}] Only {len(group)} sample(s) available; playing {n_to_pick}."
+            )
+
+        sampled_indices = rng.sample(list(group.index), k=n_to_pick)
+        sampled_rows = df.loc[sampled_indices]
+
+        for row in sampled_rows.itertuples():
+            print(f"Playing [{row.class_name} | {row.subclass_name}]: {Path(row.path).name}")
+            sd.play(row.waveform, samplerate=row.sr)
+            sd.wait()
+            time.sleep(0.25)
