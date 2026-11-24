@@ -18,14 +18,16 @@ from timeit import default_timer as timer
 def load_wav_files(): # loads .wav file and classifies them based on their name
     # expected file structure:  #car#internalCombastion#recording_num#further_information.wav
     vehicle_types = [ # Vehicle classes [ Class, [ Subclasses ]]
-        ["Car", ["Internal combustion", "Electric vehicle"]],
-        ["Truck", ["Vans", "Other"]],
-        ["Bus", ["Normal Bus"]],
-        ["Motorcycle", ["Scouter", "Motorcycle", "Chopper", "other"]],
-        ["Train", ["Tram", "Train", "Metro"]],
-        ["Airplane", ["TurboJet/TurboFan", "TurboProp"]],
-        ["Helicopter", ["Helicopter"]],
-        ["Boat", ["Boat", "other"]]
+        ["Car", ["Internal combustion", "Electric vehicle", "Other"]],
+        ["Truck", ["Normal", "Vans", "Other"]],
+        ["Bus", ["Normal", "Other"]],
+        #["Motorcycle", ["Scouter", "Sports-bike", "Chopper", "other"]],
+        ["Motorcycle", ["Normal", "Other"]],
+        ["Train", ["Overground", "Tram", "Metro", "Other"]],
+        #["Airplane", ["TurboJet/TurboFan", "TurboProp"]],
+        ["Airplane", ["Normal", "Other"]],
+        ["Helicopter", ["Normal", "Other"]],
+        ["Boat", ["Normal", "Other"]],
     ]
     pass
 
