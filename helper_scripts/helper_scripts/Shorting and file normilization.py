@@ -5,6 +5,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
+import audioread
 import librosa
 import numpy as np
 import soundfile as sf
@@ -25,7 +26,8 @@ TRIM_HALF_WINDOW_SEC = 3.0  # up to 3.0s on each side of midpoint => 6.0s total
 PAD_TARGET_DURATION_SEC = 5.0
 
 AUDIO_EXTENSIONS = {
-    ".wav", ".flac", ".ogg", ".mp3", ".m4a", ".aac", ".aiff", ".aif", ".wma", ".opus"
+    ".wav", ".flac", ".ogg", ".mp3", ".m4a", ".aac",
+    ".aiff", ".aif", ".wma", ".opus", ".webm", ".caf", ".ac3"
 }
 
 # Maps normalized keyword -> destination subfolder relative to OUTPUT_DIR
@@ -110,7 +112,7 @@ SORTED_KEYWORDS = sorted(KEYWORD_TO_SUBDIR.keys(), key=len, reverse=True)
 # ==============================================================================
 def checkAudioDuration(duration_sec: float) -> str:
     """
-    Check audio duration against the 5-6s target and 3.5s-8.0s acceptance bounds.
+    Check audio duration against the 5-6s target and 3.5s-15.0s acceptance bounds.
     Returns one of: 'discard', 'trim', 'pad', or 'pass'.
     """
     if duration_sec > MAX_VALID_DURATION or duration_sec < MIN_VALID_DURATION:
@@ -157,6 +159,84 @@ def padSample(audio: np.ndarray, sr: int, target_duration_sec: float = PAD_TARGE
 
     pad_widths = [(0, 0)] * (audio.ndim - 1) + [(pad_left, pad_right)]
     return np.pad(audio, pad_widths, mode="constant", constant_values=0.0)
+
+
+# ==============================================================================
+# UNIVERSAL AUDIO LOADING & METADATA HELPERS
+# ==============================================================================
+def _load_via_audioread(audio_path: Path) -> tuple[np.ndarray, int]:
+    """
+    Fallback decoder using audioread (which delegates to ffmpeg/GStreamer/etc.
+    on supported platforms) returning float32 array with shape (channels, samples)
+    for multi-channel or (samples,) for mono, plus sample rate.
+    """
+    chunks: list[np.ndarray] = []
+    sr: int | None = None
+    channels: int | None = None
+
+    with audioread.audio_open(str(audio_path)) as input_file:
+        sr = int(input_file.samplerate)
+        channels = int(input_file.channels)
+        for frame in input_file:
+            pcm = np.frombuffer(frame, dtype=np.int16).astype(np.float32) / 32768.0
+            if channels > 1:
+                pcm = pcm.reshape(-1, channels).T  # (channels, frame_samples)
+            chunks.append(pcm)
+
+    if not sr or not chunks:
+        raise ValueError(f"Could not decode audio stream from {audio_path}")
+
+    if channels and channels > 1:
+        audio = np.concatenate(chunks, axis=-1)
+    else:
+        audio = np.concatenate(chunks, axis=0)
+
+    return audio, sr
+
+
+def load_audio_any_format(audio_path: Path) -> tuple[np.ndarray, int]:
+    """
+    Load audio from virtually any format (WAV, FLAC, OGG, MP3, M4A, AAC, WMA,
+    OPUS, AIFF, etc.) preserving channels and original sample rate.
+    Returns (audio_array, sample_rate) where multi-channel has shape (channels, samples).
+    """
+    try:
+        audio_data, loaded_sr = librosa.load(str(audio_path), sr=None, mono=False)
+        if audio_data.size == 0 or loaded_sr <= 0:
+            raise ValueError("Empty audio data or invalid sample rate")
+        return np.asarray(audio_data, dtype=np.float32), int(loaded_sr)
+    except Exception as librosa_err:
+        try:
+            return _load_via_audioread(audio_path)
+        except Exception as audioread_err:
+            raise RuntimeError(
+                f"Failed to decode '{audio_path.name}' "
+                f"(librosa: {librosa_err}; audioread: {audioread_err})"
+            ) from audioread_err
+
+
+def get_audio_metadata(audio_path: Path) -> tuple[int, float]:
+    """
+    Return (orig_sample_rate, orig_duration_sec) for any supported audio format.
+    Tries soundfile first for speed, then librosa/audioread fallback.
+    """
+    try:
+        info = sf.info(str(audio_path))
+        sr = int(info.samplerate)
+        if sr > 0 and info.frames > 0:
+            return sr, float(info.frames) / sr
+    except Exception:
+        pass
+
+    try:
+        dur = librosa.get_duration(path=str(audio_path))
+        audio_data, sr = load_audio_any_format(audio_path)
+        computed_dur = float(audio_data.shape[-1]) / sr if sr > 0 else 0.0
+        return sr, float(dur) if dur and dur > 0 else computed_dur
+    except Exception:
+        audio_data, sr = load_audio_any_format(audio_path)
+        dur = float(audio_data.shape[-1]) / sr if sr > 0 else 0.0
+        return sr, dur
 
 
 # ==============================================================================
@@ -227,9 +307,7 @@ def inspect_and_normalize_audio(
     apply trim/pad if needed, and save as 24-bit WAV when valid.
     """
     file_ext = src_audio_path.suffix.lower().lstrip(".")
-    info = sf.info(str(src_audio_path))
-    orig_sr = int(info.samplerate)
-    orig_duration_sec = float(info.frames) / orig_sr if orig_sr > 0 else 0.0
+    orig_sr, orig_duration_sec = get_audio_metadata(src_audio_path)
     had_higher_sr = orig_sr > target_sr
 
     action = checkAudioDuration(orig_duration_sec)
@@ -245,8 +323,24 @@ def inspect_and_normalize_audio(
             "saved_path": "",
         }
 
-    # Load preserving channels (mono or multi-channel)
-    audio_data, loaded_sr = librosa.load(str(src_audio_path), sr=None, mono=False)
+    # Load preserving channels (mono or multi-channel) across all formats
+    audio_data, loaded_sr = load_audio_any_format(src_audio_path)
+
+    # Recompute duration from actual decoded samples if metadata was missing/approximate
+    if orig_duration_sec <= 0 and loaded_sr > 0:
+        orig_duration_sec = float(audio_data.shape[-1]) / loaded_sr
+        action = checkAudioDuration(orig_duration_sec)
+        if action == "discard":
+            return {
+                "discarded": True,
+                "file_type": file_ext,
+                "orig_sample_rate": loaded_sr,
+                "had_higher_sr_than_48k": loaded_sr > target_sr,
+                "orig_duration_sec": round(orig_duration_sec, 4),
+                "final_duration_sec": "",
+                "duration_action": action,
+                "saved_path": "",
+            }
 
     if loaded_sr != target_sr:
         audio_data = librosa.resample(
@@ -261,6 +355,11 @@ def inspect_and_normalize_audio(
     elif action == "pad":
         audio_data = padSample(audio_data, target_sr, PAD_TARGET_DURATION_SEC)
 
+    # Prevent clipping when writing float32 -> PCM_24
+    peak = float(np.max(np.abs(audio_data))) if audio_data.size > 0 else 0.0
+    if peak > 1.0:
+        audio_data = audio_data / peak
+
     final_samples = audio_data.shape[-1]
     final_duration_sec = final_samples / target_sr
 
@@ -273,7 +372,7 @@ def inspect_and_normalize_audio(
     return {
         "discarded": False,
         "file_type": file_ext,
-        "orig_sample_rate": orig_sr,
+        "orig_sample_rate": orig_sr or loaded_sr,
         "had_higher_sr_than_48k": had_higher_sr,
         "orig_duration_sec": round(orig_duration_sec, 4),
         "final_duration_sec": round(final_duration_sec, 4),
@@ -339,7 +438,10 @@ def process_archives(source_dir: Path, log_csv_path: Path) -> None:
                         if result["discarded"]:
                             reserved_paths.discard(out_wav_path)
                             status = "discarded_duration"
-                            details = f"Duration {result['orig_duration_sec']}s outside [{MIN_VALID_DURATION}s, {MAX_VALID_DURATION}s]"
+                            details = (
+                                f"Duration {result['orig_duration_sec']}s outside "
+                                f"[{MIN_VALID_DURATION}s, {MAX_VALID_DURATION}s]"
+                            )
                         else:
                             status = "converted_and_saved"
                             details = f"Action: {result['duration_action']}"
