@@ -5,6 +5,7 @@ from mlcroissant import Dataset
 import librosa
 import torch
 from pandas.core import sample
+from pathlib import Path
 from torch import nn
 import torch.multiprocessing
 from torchvision import datasets, transforms
@@ -15,41 +16,68 @@ from tqdm.auto import tqdm
 from timeit import default_timer as timer
 
 
-def load_wav_files(): # loads .wav file and classifies them based on their name
+def load_wav_files(dir_path: str | Path):
+    root = Path(dir_path)
+    if not root.exists():
+        raise FileNotFoundError(f"Directory not found: {root}")
 
-    SOURCE_DIR = "//Datasets/Class_data"
+    wav_files = sorted(
+        p for p in root.rglob("*") if p.is_file() and p.suffix.lower() == ".wav"
+    )
 
-    vehicle_types = [ # Vehicle classes [ Class, [ Subclasses ]]
-        ["Car", ["Internal combustion", "Electric vehicle", "Other"]],
-        ["Truck", ["Normal", "Vans", "Other"]],
-        ["Bus", ["Normal", "Other"]],
-        ["Motorcycle", ["Normal", "Scouter", "Sports-bike", "Chopper", "other"]],
-        ["Train", ["Overground", "Tram", "Metro", "Other"]],
-        #["Airplane", ["TurboJet/TurboFan", "TurboProp"]],
-        ["Airplane", ["Normal", "Other"]],
-        ["Helicopter", ["Normal", "Other"]],
-        ["Boat", ["Normal", "Other"]],
-    ]
-    pass
+    discovered_classes: set[str] = set()
+    discovered_subclasses: set[str] = set()
+    parsed_entries: list[tuple[Path, str, str]] = []
 
-def categorizeDownloadedFiles(): # renames and organises files downloaded from freesound.com to fit into this program.
-    pass
+    for wav_path in wav_files:
+        rel_parts = wav_path.relative_to(root).parts[:-1]
 
-def checkAudioDuration(): #Checks the audio duration to see if it fits into the specified 5-6 second limit.
-    #if audio_d > 8s -> discards
-    # if audio_d > 6s -> trims
-    # passes audio < 6 && > 5
-    # if audio_d < 5s -> pads
-    # if audio_d < 3.5s -> discards
-    pass
+        if len(rel_parts) >= 2:
+            class_name = rel_parts[0]
+            subclass_name = "/".join(rel_parts[1:])
+        elif len(rel_parts) == 1:
+            class_name = rel_parts[0]
+            subclass_name = "Other"
+        else:
+            class_name = "Other"
+            subclass_name = "Other"
 
-def trimSample(): # returns trimmed audio
-    # locates middle of the recording and trims anything over 3s fom the middle point
-    pass
+        full_subclass = f"{class_name}:{subclass_name}"
+        discovered_classes.add(class_name)
+        discovered_subclasses.add(full_subclass)
+        parsed_entries.append((wav_path, class_name, full_subclass))
 
-def padSample():  # returns padded audio
-    # locates middle of the recording and pads with zeros to create a 5s file
-    pass
+    classes = sorted(discovered_classes)
+    subclasses = sorted(discovered_subclasses)
+
+    class_to_idx = {cls: idx for idx, cls in enumerate(classes)}
+    subclass_to_idx = {sub: idx for idx, sub in enumerate(subclasses)}
+
+    # Second pass: load audio and attach dynamic indices
+    records = []
+    for wav_path, class_name, full_subclass in parsed_entries:
+        waveform, sr = librosa.load(wav_path, sr=None, mono=True)
+        records.append({
+            "path": str(wav_path),
+            "waveform": waveform.astype(np.float32),
+            "sr": sr,
+            "class_name": class_name,
+            "class_idx": class_to_idx[class_name],
+            "subclass_name": full_subclass,
+            "subclass_idx": subclass_to_idx[full_subclass],
+        })
+
+    df = pd.DataFrame(records)
+    label_maps = {
+        "classes": classes,
+        "class_to_idx": class_to_idx,
+        "idx_to_class": {idx: cls for cls, idx in class_to_idx.items()},
+        "subclasses": subclasses,
+        "subclass_to_idx": subclass_to_idx,
+        "idx_to_subclass": {idx: sub for sub, idx in subclass_to_idx.items()},
+    }
+
+    return df, label_maps
 
 def load_vehicle_sounds_classification_dataset_dataset():
     pass
