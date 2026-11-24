@@ -58,3 +58,20 @@ def load_vehicle_sounds_classification_dataset_dataset():
 def load_final_vehicle_sounds_dataset():
     pass
 
+
+def log_mel(wave_form, sr):
+    """
+    Log-mel spectrogram of a waveform
+
+    :param wave_form: 1D numpy array, audio samples
+    :param sr: int, sampling rate in Hz
+    :return: log-mel spectrogram
+    """
+    mel_spectrogram = librosa.feature.melspectrogram(y=wave_form, sr=sr,
+                                                     n_fft=2048,
+                                                     hop_length=512,n_mels=64)
+
+    log_mel_spectrogram = librosa.power_to_db(mel_spectrogram)
+
+    return log_mel_spectrogram
+
