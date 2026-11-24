@@ -37,7 +37,7 @@ AUDIO_EXTENSIONS = {
 #   Bus/{Normal, Other}
 #   Car/{Electric Vehicle, Internal Combustion, Other}
 #   Helicopter/{Normal, Other}
-#   Motorcycle/{Normal, Other}
+#   Motorcycle/{Normal, Chopper, Other}
 #   Train/{Metro, Overground, Tram, Other}
 #   Truck/{Normal, Van, Other}
 KEYWORD_TO_SUBDIR = {
@@ -55,6 +55,7 @@ KEYWORD_TO_SUBDIR = {
     "rpmaisbus": Path("Bus") / "Normal",
     "buss": Path("Bus") / "Normal",
     "busses": Path("Bus") / "Normal",
+    "glingden": Path("Bus") / "Normal",
     "bus": Path("Bus") / "Normal",
     "buses": Path("Bus") / "Normal",
     "tour_bus": Path("Bus") / "Other",
@@ -65,11 +66,15 @@ KEYWORD_TO_SUBDIR = {
     "ev": Path("Car") / "Electric Vehicle",
     "internal_combustion": Path("Car") / "Internal Combustion",
     "internal combustion": Path("Car") / "Internal Combustion",
+    "citroen-c4-engine": Path("Car") / "Internal Combustion",
+    "combustionengine": Path("Car") / "Internal Combustion",
+    "hikkanen": Path("Car") / "Internal Combustion",
     "ice": Path("Car") / "Internal Combustion",
     "autot": Path("Car") / "Internal Combustion",
     "autos": Path("Car") / "Internal Combustion",
     "car": Path("Car") / "Internal Combustion",
     "carpack": Path("Car") / "Internal Combustion",
+    "carsounds": Path("Car") / "Internal Combustion",
     "cars": Path("Car") / "Internal Combustion",
     "other_car": Path("Car") / "Other",
 
@@ -80,17 +85,17 @@ KEYWORD_TO_SUBDIR = {
     # Motorcycle
     "motorcycle_normal": Path("Motorcycle") / "Normal",
     "motorcycle": Path("Motorcycle") / "Normal",
-    "honda": Path("Motorcycle") / "Normal",
+    "monkey": Path("Motorcycle") / "Normal",
+    "harley": Path("Motorcycle") / "Chopper",
     "Other_motorcycle": Path("Motorcycle") / "Other",
 
     # Train
     "metro": Path("Train") / "Metro",
     "subway": Path("Train") / "Metro",
-    "overground": Path("Train") / "Overground",
+    "train": Path("Train") / "Overground",
     "tram": Path("Train") / "Tram",
     "trams": Path("Train") / "Tram",
     "ratikka": Path("Train") / "Tram",
-    "train": Path("Train") / "Other",
     "other_train": Path("Train") / "Other",
 
     # Truck
