@@ -127,3 +127,12 @@ def play_samples_by_class(df):
             sd.play(row.waveform, samplerate=row.sr)
             sd.wait()
             time.sleep(0.25)
+
+def main():
+
+    df, _ = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a")
+    play_samples_by_class(df)
+
+
+if __name__ == "__main__":
+    main()
