@@ -24,7 +24,6 @@ def load_wav_files(): # loads .wav file and classifies them based on their name
         ["Truck", ["Normal", "Vans", "Other"]],
         ["Bus", ["Normal", "Other"]],
         ["Motorcycle", ["Normal", "Scouter", "Sports-bike", "Chopper", "other"]],
-        #["Motorcycle", ["Normal", "Other"]],
         ["Train", ["Overground", "Tram", "Metro", "Other"]],
         #["Airplane", ["TurboJet/TurboFan", "TurboProp"]],
         ["Airplane", ["Normal", "Other"]],
@@ -57,7 +56,6 @@ def load_vehicle_sounds_classification_dataset_dataset():
 
 def load_final_vehicle_sounds_dataset():
     pass
-
 
 def log_mel(wave_form, sr):
     """
