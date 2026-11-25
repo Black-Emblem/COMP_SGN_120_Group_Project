@@ -81,10 +81,13 @@ def load_wav_files(dir_path: str | Path):
 
     return df, label_maps
 
-def load_vehicle_sounds_classification_dataset_dataset():
+def constant_q_transform_spectrogram():
     pass
 
-def load_final_vehicle_sounds_dataset():
+def mfcc():
+    pass
+
+def stft_mag_spectrogram():
     pass
 
 def log_mel(wave_form, sr):
@@ -102,6 +105,9 @@ def log_mel(wave_form, sr):
     log_mel_spectrogram = librosa.power_to_db(mel_spectrogram)
 
     return log_mel_spectrogram
+
+def zrc():
+    pass
 
 def play_samples_by_class(df):
     if df.empty:
