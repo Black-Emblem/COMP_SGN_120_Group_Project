@@ -2,7 +2,6 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import librosa
-from pandas.core import sample
 from pathlib import Path
 import random
 import time
@@ -126,7 +125,7 @@ def play_samples_by_class(df):
 
 def main():
 
-    df, _ = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a")
+    df, _ = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\c")
     play_samples_by_class(df)
 
 
