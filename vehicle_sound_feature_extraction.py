@@ -2,17 +2,8 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import librosa
-#import torch
 from pandas.core import sample
 from pathlib import Path
-#from torch import nn
-#import torch.multiprocessing
-#from torchvision import datasets, transforms
-#from torch.utils.tensorboard import SummaryWriter
-#from torchsummary import summary
-#import torchvision
-#from tqdm.auto import tqdm
-#from timeit import default_timer as timer
 import random
 import time
 import sounddevice as sd
