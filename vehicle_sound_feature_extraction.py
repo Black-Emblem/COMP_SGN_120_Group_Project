@@ -14,6 +14,7 @@ b == samples that we have recorded
 c == third-party datasets
 
 a.b == combination of datasets a and b
+c1 == part 1 of dataset c
 """
 
 
@@ -80,8 +81,35 @@ def load_wav_files(dir_path: str | Path):
 
     return df, label_maps
 
-def compute_cqt_spectrogram(waveform: np.ndarray, ):
-    pass
+def compute_cqt_spectrogram(waveform: np.ndarray, sr: int = 48000):
+    cqt_complex = librosa.cqt(
+        y = waveform,
+        sr = sr,
+        hop_length = 512,
+        fmin = librosa.note_to_hz("C1"),
+        n_bins = 84,
+        bins_per_octave = 12,
+    )
+    cqt_mag = np.abs(cqt_complex)
+    cqt_db = librosa.amplitude_to_db(cqt_mag, ref=np.max)
+    return cqt_db.astype(np.float32)
+
+def plot_cqt_spectrogram(cqt_db: np.ndarray, sr: int = 48000, title: str = "Constant-Q Spectrogram"):
+    fig, ax = plt.subplots(figsize=(10, 4))
+    img = librosa.display.specshow(
+        cqt_db,
+        sr = sr,
+        hop_length = 512,
+        fmin = librosa.note_to_hz("C1"),
+        bins_per_octave = 12,
+        x_axis = "time",
+        y_axis = "cqt_note",
+        ax = ax,
+    )
+    fig.colorbar(img, ax = ax, format="%+2.0f dB")
+    ax.set_title(title)
+    plt.tight_layout()
+    plt.show()
 
 def mfcc():
     pass
@@ -134,8 +162,20 @@ def play_samples_by_class(df):
 
 def main():
 
-    df, _ = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a.b")
-    play_samples_by_class(df)
+    df, label_maps = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a.b.c")
+    #play_samples_by_class(df)
+
+    df["cqt_db"] = [
+        compute_cqt_spectrogram(row.waveform, sr=row.sr)
+        for row in df.itertuples(index=False)
+    ]
+
+    for _, row in df.iterrows():
+        plot_cqt_spectrogram(
+            row["cqt_db"],
+            sr = row["sr"],
+            title = f"CQT ({row['subclass_name']})",
+        )
 
 
 if __name__ == "__main__":
