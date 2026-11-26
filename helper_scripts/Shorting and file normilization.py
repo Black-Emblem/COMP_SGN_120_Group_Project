@@ -13,9 +13,9 @@ import soundfile as sf
 # ==============================================================================
 # CONFIGURATION
 # ==============================================================================
-SOURCE_DIR = Path(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\freesound.org\zips\batch_b")
-OUTPUT_DIR = Path(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data")
-LOG_CSV_PATH = OUTPUT_DIR / "processing_log_batch_b.csv"
+SOURCE_DIR = Path(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Downloaded_datasets\final-vehicle-sounds\files\a")
+OUTPUT_DIR = Path(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\c")
+LOG_CSV_PATH = OUTPUT_DIR / "processing_log_final-vehicle-sounds.csv"
 TARGET_SR = 48000
 
 MIN_VALID_DURATION = 3.5
@@ -43,7 +43,7 @@ AUDIO_EXTENSIONS = {
 KEYWORD_TO_SUBDIR = {
     # Airplane
     "airplane_normal": Path("Airplane") / "Normal",
-    "airplane": Path("Airplane") / "Other",
+    "airplane": Path("Airplane") / "Normal",
     "plane": Path("Airplane") / "Other",
 
     # Boat
@@ -80,10 +80,12 @@ KEYWORD_TO_SUBDIR = {
 
     # Helicopter
     "helicopter_normal": Path("Helicopter") / "Normal",
-    "helicopter": Path("Helicopter") / "Other",
+    "helicopter": Path("Helicopter") / "Normal",
+    "heli": Path("Helicopter") / "Other",
 
     # Motorcycle
     "motorcycle_normal": Path("Motorcycle") / "Normal",
+    "motocycles": Path("Motorcycle") / "Normal",
     "motorcycle": Path("Motorcycle") / "Normal",
     "monkey": Path("Motorcycle") / "Normal",
     "harley": Path("Motorcycle") / "Chopper",
@@ -104,7 +106,13 @@ KEYWORD_TO_SUBDIR = {
     "vans": Path("Truck") / "Van",
     "truck": Path("Truck") / "Normal",
     "trucks": Path("Truck") / "Normal",
-    "other_truck": Path("Truck") / "Other"
+    "other_truck": Path("Truck") / "Other",
+
+    # Bicycles
+    "Bicycles": Path("Bicycles") / "Normal",
+    "bics": Path("Bicycles") / "Normal",
+    "cycles": Path("Bicycles") / "Other"
+
 }
 
 # Ordered longest-first so specific keywords (e.g., "electric vehicle", "metro")
