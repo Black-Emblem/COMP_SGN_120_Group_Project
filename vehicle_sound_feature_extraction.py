@@ -81,6 +81,40 @@ def load_wav_files(dir_path: str | Path):
 
     return df, label_maps
 
+def analyse_classes_and_sample_count(df, label_maps):
+    """Print all classes and subclasses along with their sample counts."""
+    total_samples = len(df)
+    print(f"Total samples: {total_samples}")
+
+    class_counts = df["class_name"].value_counts().to_dict()
+    subclass_counts = df["subclass_name"].value_counts().to_dict()
+
+    classes = label_maps.get("classes") or sorted(class_counts.keys())
+    subclasses = label_maps.get("subclasses") or sorted(subclass_counts.keys())
+    class_to_idx = label_maps.get("class_to_idx", {})
+    subclass_to_idx = label_maps.get("subclass_to_idx", {})
+
+    print("\n=== Classes ===")
+    for cls in classes:
+        count = class_counts.get(cls, 0)
+        idx_str = f" [idx={class_to_idx[cls]}]" if cls in class_to_idx else ""
+        print(f"  {cls}{idx_str}: {count}")
+
+    print("\n=== Subclasses ===")
+    for sub in subclasses:
+        count = subclass_counts.get(sub, 0)
+        idx_str = f" [idx={subclass_to_idx[sub]}]" if sub in subclass_to_idx else ""
+        print(f"  {sub}{idx_str}: {count}")
+
+    print("\n=== Hierarchy Breakdown ===")
+    for cls in classes:
+        cls_count = class_counts.get(cls, 0)
+        cls_subs = [sub for sub in subclasses if sub.startswith(f"{cls}:")]
+        print(f"  {cls} ({cls_count} samples)")
+        for sub in cls_subs:
+            sub_label = sub.split(":", 1)[1]
+            print(f"    └── {sub_label} ({sub}): {subclass_counts.get(sub, 0)}")
+
 def compute_cqt_spectrogram(waveform: np.ndarray, sr: int = 48000):
     cqt_complex = librosa.cqt(
         y = waveform,
@@ -163,6 +197,7 @@ def play_samples_by_class(df):
 def main():
 
     df, label_maps = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a.b.c")
+    analyse_classes_and_sample_count(df, label_maps)
     #play_samples_by_class(df)
 
     df["cqt_db"] = [
