@@ -20,7 +20,7 @@ TARGET_SR = 48000
 
 MIN_VALID_DURATION = 3.5
 MAX_VALID_DURATION = 15.0
-TARGET_MIN_DURATION = 5.0
+TARGET_MIN_DURATION = 6.0
 TARGET_MAX_DURATION = 6.0
 TRIM_HALF_WINDOW_SEC = 3.0  # up to 3.0s on each side of midpoint => 6.0s total
 PAD_TARGET_DURATION_SEC = 5.0
@@ -358,7 +358,7 @@ def inspect_and_normalize_audio(
     if action == "trim":
         audio_data = trimSample(audio_data, target_sr, TRIM_HALF_WINDOW_SEC)
     elif action == "pad":
-        audio_data = padSample(audio_data, target_sr, PAD_TARGET_DURATION_SEC)
+        audio_data = padSample(audio_data, target_sr, 6)
 
     # Prevent clipping when writing float32 -> PCM_24
     peak = float(np.max(np.abs(audio_data))) if audio_data.size > 0 else 0.0
