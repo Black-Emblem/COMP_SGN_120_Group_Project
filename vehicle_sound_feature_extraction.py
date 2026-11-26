@@ -7,6 +7,15 @@ import random
 import time
 import sounddevice as sd
 
+"""
+Dataset naming breakdown:
+a == samples from students found in freesound.org
+b == samples that we have recorded
+c == third-party datasets
+
+a.b == combination of datasets a and b
+"""
+
 
 def load_wav_files(dir_path: str | Path):
     root = Path(dir_path)
@@ -71,7 +80,7 @@ def load_wav_files(dir_path: str | Path):
 
     return df, label_maps
 
-def constant_q_transform_spectrogram():
+def compute_cqt_spectrogram(waveform: np.ndarray, ):
     pass
 
 def mfcc():
@@ -125,7 +134,7 @@ def play_samples_by_class(df):
 
 def main():
 
-    df, _ = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\c")
+    df, _ = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a.b")
     play_samples_by_class(df)
 
 
