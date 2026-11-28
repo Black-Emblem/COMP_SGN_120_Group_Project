@@ -17,7 +17,6 @@ a.b == combination of datasets a and b
 c1 == part 1 of dataset c
 """
 
-
 def load_wav_files(dir_path: str | Path):
     root = Path(dir_path)
     if not root.exists():
@@ -145,8 +144,31 @@ def plot_cqt_spectrogram(cqt_db: np.ndarray, sr: int = 48000, title: str = "Cons
     plt.tight_layout()
     plt.show()
 
-def mfcc():
-    pass
+def mfcc(df: pd.DataFrame):
+    mfcc_list: list[np.ndarray] = []
+
+    for row in df.itertuples(index=False):
+        mfcc = librosa.feature.mfcc(
+            y=np.asarray(row.waveform, dtype=np.float32),
+            sr=int(row.sr),
+        ).astype(np.float32)
+        mfcc_list.append(mfcc)
+
+    out_df = df.copy()
+    out_df["mfcc"] = mfcc_list
+    return out_df
+
+def plot_mfcc(row):
+    mfcc = row["mfcc"]
+    sr = int(row["sr"])
+    label = row["subclass_name"]
+
+    fig, ax = plt.subplots(figsize=(10, 4))
+    img = librosa.display.specshow(mfcc, sr=sr, x_axis="time", ax=ax)
+    ax.set(title=f"MFCCs — {label}", ylabel="MFCC Coefficient")
+    fig.colorbar(img, ax=ax, format="%+2.f")
+    plt.tight_layout()
+    plt.show()
 
 def stft_mag_spectrogram():
     pass
@@ -198,12 +220,13 @@ def main():
 
     df, label_maps = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a.b.c")
     analyse_classes_and_sample_count(df, label_maps)
-    #play_samples_by_class(df)
+    play_samples_by_class(df)
 
     df["cqt_db"] = [
         compute_cqt_spectrogram(row.waveform, sr=row.sr)
         for row in df.itertuples(index=False)
     ]
+    df = mfcc(df)
 
     for _, row in df.iterrows():
         plot_cqt_spectrogram(
@@ -211,6 +234,7 @@ def main():
             sr = row["sr"],
             title = f"CQT ({row['subclass_name']})",
         )
+        plot_mfcc(row)
 
 
 if __name__ == "__main__":
