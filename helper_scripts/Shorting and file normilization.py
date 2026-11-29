@@ -24,6 +24,7 @@ TARGET_MIN_DURATION = 6.0
 TARGET_MAX_DURATION = 6.0
 TRIM_HALF_WINDOW_SEC = 3.0  # up to 3.0s on each side of midpoint => 6.0s total
 PAD_TARGET_DURATION_SEC = 5.0
+FIXED_DURATION_SEC = 5.0
 
 AUDIO_EXTENSIONS = {
     ".wav", ".flac", ".ogg", ".mp3", ".m4a", ".aac",
@@ -172,6 +173,22 @@ def padSample(audio: np.ndarray, sr: int, target_duration_sec: float = PAD_TARGE
 
     pad_widths = [(0, 0)] * (audio.ndim - 1) + [(pad_left, pad_right)]
     return np.pad(audio, pad_widths, mode="constant", constant_values=0.0)
+
+
+def fixLength(audio: np.ndarray, sr: int, duration_sec: float = FIXED_DURATION_SEC) -> np.ndarray:
+    """
+    Center-crop or center-pad audio to exactly duration_sec.
+    """
+    target_len = int(round(duration_sec * sr))
+    n = audio.shape[-1]
+
+    if n > target_len:
+        start = (n - target_len) // 2
+        return audio[..., start:start + target_len]
+    if n < target_len:
+        return padSample(audio, sr, duration_sec)
+    return audio
+
 
 
 # ==============================================================================
@@ -363,10 +380,7 @@ def inspect_and_normalize_audio(
             res_type="soxr_hq",
         )
 
-    if action == "trim":
-        audio_data = trimSample(audio_data, target_sr, TRIM_HALF_WINDOW_SEC)
-    elif action == "pad":
-        audio_data = padSample(audio_data, target_sr, 6)
+    audio_data = fixLength(audio_data, target_sr)
 
     # Prevent clipping when writing float32 -> PCM_24
     peak = float(np.max(np.abs(audio_data))) if audio_data.size > 0 else 0.0
