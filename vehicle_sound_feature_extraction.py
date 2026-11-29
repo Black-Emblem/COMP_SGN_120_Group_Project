@@ -2,20 +2,12 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import librosa
+from pandas.core import sample
 from pathlib import Path
 import random
 import time
 import sounddevice as sd
 
-"""
-Dataset naming breakdown:
-a == samples from students found in freesound.org
-b == samples that we have recorded
-c == third-party datasets
-
-a.b == combination of datasets a and b
-c1 == part 1 of dataset c
-"""
 
 def load_wav_files(dir_path: str | Path):
     root = Path(dir_path)
@@ -80,100 +72,35 @@ def load_wav_files(dir_path: str | Path):
 
     return df, label_maps
 
-def analyse_classes_and_sample_count(df, label_maps):
-    """Print all classes and subclasses along with their sample counts."""
-    total_samples = len(df)
-    print(f"Total samples: {total_samples}")
-
-    class_counts = df["class_name"].value_counts().to_dict()
-    subclass_counts = df["subclass_name"].value_counts().to_dict()
-
-    classes = label_maps.get("classes") or sorted(class_counts.keys())
-    subclasses = label_maps.get("subclasses") or sorted(subclass_counts.keys())
-    class_to_idx = label_maps.get("class_to_idx", {})
-    subclass_to_idx = label_maps.get("subclass_to_idx", {})
-
-    print("\n=== Classes ===")
-    for cls in classes:
-        count = class_counts.get(cls, 0)
-        idx_str = f" [idx={class_to_idx[cls]}]" if cls in class_to_idx else ""
-        print(f"  {cls}{idx_str}: {count}")
-
-    print("\n=== Subclasses ===")
-    for sub in subclasses:
-        count = subclass_counts.get(sub, 0)
-        idx_str = f" [idx={subclass_to_idx[sub]}]" if sub in subclass_to_idx else ""
-        print(f"  {sub}{idx_str}: {count}")
-
-    print("\n=== Hierarchy Breakdown ===")
-    for cls in classes:
-        cls_count = class_counts.get(cls, 0)
-        cls_subs = [sub for sub in subclasses if sub.startswith(f"{cls}:")]
-        print(f"  {cls} ({cls_count} samples)")
-        for sub in cls_subs:
-            sub_label = sub.split(":", 1)[1]
-            print(f"    └── {sub_label} ({sub}): {subclass_counts.get(sub, 0)}")
-
-def compute_cqt_spectrogram(waveform: np.ndarray, sr: int = 48000):
-    cqt_complex = librosa.cqt(
-        y = waveform,
-        sr = sr,
-        hop_length = 512,
-        fmin = librosa.note_to_hz("C1"),
-        n_bins = 84,
-        bins_per_octave = 12,
-    )
-    cqt_mag = np.abs(cqt_complex)
-    cqt_db = librosa.amplitude_to_db(cqt_mag, ref=np.max)
-    return cqt_db.astype(np.float32)
-
-def plot_cqt_spectrogram(cqt_db: np.ndarray, sr: int = 48000, title: str = "Constant-Q Spectrogram"):
-    fig, ax = plt.subplots(figsize=(10, 4))
-    img = librosa.display.specshow(
-        cqt_db,
-        sr = sr,
-        hop_length = 512,
-        fmin = librosa.note_to_hz("C1"),
-        bins_per_octave = 12,
-        x_axis = "time",
-        y_axis = "cqt_note",
-        ax = ax,
-    )
-    fig.colorbar(img, ax = ax, format="%+2.0f dB")
-    ax.set_title(title)
-    plt.tight_layout()
-    plt.show()
-
-def mfcc(df: pd.DataFrame):
-    mfcc_list: list[np.ndarray] = []
-
-    for row in df.itertuples(index=False):
-        mfcc = librosa.feature.mfcc(
-            y=np.asarray(row.waveform, dtype=np.float32),
-            sr=int(row.sr),
-        ).astype(np.float32)
-        mfcc_list.append(mfcc)
-
-    out_df = df.copy()
-    out_df["mfcc"] = mfcc_list
-    return out_df
-
-def plot_mfcc(row):
-    mfcc = row["mfcc"]
-    sr = int(row["sr"])
-    label = row["subclass_name"]
-
-    fig, ax = plt.subplots(figsize=(10, 4))
-    img = librosa.display.specshow(mfcc, sr=sr, x_axis="time", ax=ax)
-    ax.set(title=f"MFCCs — {label}", ylabel="MFCC Coefficient")
-    fig.colorbar(img, ax=ax, format="%+2.f")
-    plt.tight_layout()
-    plt.show()
-
-def stft_mag_spectrogram():
+def constant_q_transform_spectrogram():
     pass
 
-def log_mel(wave_form, sr):
+def mfcc():
+    pass
+
+def stft_mag_spectrogram(waveform: np.ndarray, sr: int,
+                         n_fft=4096, hop_length=512):
+    """
+    computes the Short time fourier transform
+
+    :param waveform: np.ndarray, audio samples
+    :param sr: int, sampling rate in Hz
+    :param n_fft: int, number of the DFT elements
+    :param hop_length: int, the legth between two consecutive frames
+    :return: np.ndarray, shape( 1+nfft // 2, n_frames)
+    """
+    stft = librosa.stft(waveform, n_fft=n_fft, hop_length=hop_length)
+
+    amplitude = np.abs(stft)
+
+    #adding some small value in case the amplitude is 0, which
+    #causes the log to be undefined
+    amplitude_db = 20 * np.log10(amplitude + 1e-10)
+
+    return amplitude_db
+
+
+def log_mel(wave_form: np.ndarray, sr: int):
     """
     Log-mel spectrogram of a waveform
 
@@ -184,10 +111,10 @@ def log_mel(wave_form, sr):
     mel_spectrogram = librosa.feature.melspectrogram(y=wave_form, sr=sr,
                                                      n_fft=2048,
                                                      hop_length=512,n_mels=64)
-
     log_mel_spectrogram = librosa.power_to_db(mel_spectrogram)
 
     return log_mel_spectrogram
+
 
 def zrc():
     pass
@@ -218,23 +145,10 @@ def play_samples_by_class(df):
 
 def main():
 
-    df, label_maps = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a.b.c")
-    analyse_classes_and_sample_count(df, label_maps)
-    play_samples_by_class(df)
+    #df, _ = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a")
+    df, _ = load_wav_files(r"C:\Users\hasan\Desktop\Intro to audio project\Our_dataset")
 
-    df["cqt_db"] = [
-        compute_cqt_spectrogram(row.waveform, sr=row.sr)
-        for row in df.itertuples(index=False)
-    ]
-    df = mfcc(df)
 
-    for _, row in df.iterrows():
-        plot_cqt_spectrogram(
-            row["cqt_db"],
-            sr = row["sr"],
-            title = f"CQT ({row['subclass_name']})",
-        )
-        plot_mfcc(row)
 
 
 if __name__ == "__main__":
