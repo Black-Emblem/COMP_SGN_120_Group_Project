@@ -172,8 +172,8 @@ def play_samples_by_class(df):
 
 def main():
 
-    #df, _ = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a")
-    df, _ = load_wav_files(r"C:\Users\hasan\Desktop\Intro to audio project\Our_dataset")
+    df, _ = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a")
+    #df, _ = load_wav_files(r"C:\Users\hasan\Desktop\Intro to audio project\Our_dataset")
 
     waveforms = df["waveform"].to_numpy()
 
