@@ -1,3 +1,4 @@
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -78,8 +79,7 @@ def constant_q_transform_spectrogram():
 def mfcc():
     pass
 
-def stft_mag_spectrogram(waveform: np.ndarray, sr: int,
-                         n_fft=4096, hop_length=512):
+def stft_mag_spectrogram(waveform, sr=48000, n_fft=4096, hop_length=512):
     """
     computes the Short time fourier transform
 
@@ -90,23 +90,20 @@ def stft_mag_spectrogram(waveform: np.ndarray, sr: int,
     :return: np.ndarray, shape( 1+nfft // 2, n_frames)
     """
     stft = librosa.stft(waveform, n_fft=n_fft, hop_length=hop_length)
-
     amplitude = np.abs(stft)
-
     #adding some small value in case the amplitude is 0, which
     #causes the log to be undefined
     amplitude_db = 20 * np.log10(amplitude + 1e-10)
 
     return amplitude_db
 
-
-def log_mel(wave_form: np.ndarray, sr: int):
+def log_mel(wave_form, sr=48000):
     """
     Log-mel spectrogram of a waveform
 
     :param wave_form: 1D numpy array, audio samples
     :param sr: int, sampling rate in Hz
-    :return: log-mel spectrogram
+    :return: log-mel spectrogram shape(n_mels, number of frames) in dB
     """
     mel_spectrogram = librosa.feature.melspectrogram(y=wave_form, sr=sr,
                                                      n_fft=2048,
@@ -115,9 +112,39 @@ def log_mel(wave_form: np.ndarray, sr: int):
 
     return log_mel_spectrogram
 
-
 def zrc():
     pass
+
+
+#dict containing names of feature extraction functions & their y_axis type
+FEATURES = {
+    "log_mel": (log_mel, "mel"),
+    "stft":    (stft_mag_spectrogram, "mag"),
+    #.....the other features & function names should be added here....
+}
+
+def plot_spectrogram(waveform, feature_name, sr=48000, hop_length=512):
+    """
+    Plots spectrogram for the selected audio feature
+
+    :param waveform: np.ndarray, 1D numpy array of audio samples
+    :param feature_name: str, name of the feature to analyze
+    :param sr: int, sample rate in Hz
+    :param hop_length: int, the length between two consecutive frames
+    """
+    function_name, y_axis = FEATURES[feature_name]  #the function to use & y_axis type
+
+    spectrogram = function_name(waveform, sr=sr)
+    plt.figure()
+
+    image = librosa.display.specshow(spectrogram, sr=sr, hop_length=hop_length,
+                             x_axis="time", y_axis=y_axis,
+                             )
+    plt.colorbar(image, format="%+2.0f dB") #tells which colors are high & which are low values
+    plt.title(feature_name)
+
+    plt.show()
+    plt.close()
 
 def play_samples_by_class(df):
     if df.empty:
@@ -145,8 +172,10 @@ def play_samples_by_class(df):
 
 def main():
 
-    df, _ = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a")
-    #df, _ = load_wav_files(r"C:\Users\hasan\Desktop\Intro to audio project\Our_dataset")
+    #df, _ = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a")
+    df, _ = load_wav_files(r"C:\Users\hasan\Desktop\Intro to audio project\Our_dataset")
+
+    waveforms = df["waveform"].to_numpy()
 
 
 
