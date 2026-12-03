@@ -315,6 +315,82 @@ def play_samples_by_class(df):
             sd.wait()
             time.sleep(0.25)
 
+def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img: bool, pass_updated_df: bool, save_img: bool, save_location: Path):
+    sr = 48000
+    cqt_list = []
+    mfcc_list = []
+    stft_list = []
+    log_mel_list = []
+
+    for _, row in df.iterrows():
+        waveform = row["waveform"]
+        class_name = row["class_name"]
+        subclass_name = row["subclass_name"]
+        file_name = Path(row["path"]).name
+        audio_stem = Path(row["path"]).stem
+        subclass_folder = subclass_name.split(":", 1)[1] if ":" in str(subclass_name) else str(subclass_name)
+
+        if compute_img:
+            features = {
+                "cqt": lambda ax: librosa.display.specshow(
+                    compute_cqt_spectrogram_specific(waveform, sr),
+                    sr=sr,
+                    hop_length=512,
+                    fmin=librosa.note_to_hz("C1"),
+                    cmap="gray",
+                    ax=ax,
+                ),
+                "mfcc": lambda ax: librosa.display.specshow(
+                    mfcc_specific(waveform, sr),
+                    sr=sr,
+                    cmap="gray",
+                    ax=ax,
+                ),
+                "stft": lambda ax: librosa.display.specshow(
+                    stft_mag_spectrogram(waveform, sr, n_fft=4096, hop_length=512),
+                    sr=sr,
+                    cmap="gray",
+                    ax=ax,
+                ),
+                "log_mel": lambda ax: librosa.display.specshow(
+                    log_mel(waveform, sr),
+                    sr=sr,
+                    cmap="gray",
+                    ax=ax,
+                ),
+            }
+
+            rendered_imgs = {}
+            for feat_name, plot_fn in features.items():
+                fig, ax = plt.subplots()
+                img = plot_fn(ax)
+                rendered_imgs[feat_name] = img
+
+                if save_img and save_location is not None:
+                    out_dir = Path(save_location) / class_name / subclass_folder / feat_name
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    out_file = out_dir / f"{audio_stem}_{feat_name}.png"
+                    fig.savefig(out_file, format="png", bbox_inches="tight")
+
+                plt.close(fig)
+
+            if pass_updated_df:
+                cqt_list.append(rendered_imgs["cqt"])
+                mfcc_list.append(rendered_imgs["mfcc"])
+                stft_list.append(rendered_imgs["stft"])
+                log_mel_list.append(rendered_imgs["log_mel"])
+
+    if pass_updated_df and compute_img:
+        out_df = df.copy()
+        out_df["cqt"] = cqt_list
+        out_df["mfcc"] = mfcc_list
+        out_df["stft"] = stft_list
+        out_df["log_mel"] = log_mel_list
+        return out_df
+
+    return None
+
+
 def main():
 
     dir=r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a.b.c"
