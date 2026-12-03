@@ -209,9 +209,6 @@ def plot_mfcc(row):
     plt.tight_layout()
     plt.show()
 
-def stft_mag_spectrogram():
-    pass
-
 def stft_mag_spectrogram(waveform, sr=48000, n_fft=4096, hop_length=512):
     """
     computes the Short time fourier transform
