@@ -210,15 +210,15 @@ def log_mel(wave_form, sr=48000):
 def zrc():
     pass
 
-
-#dict containing names of feature extraction functions & their y_axis type
-FEATURES = {
-    "log_mel": (log_mel, "mel"),
-    "stft":    (stft_mag_spectrogram, "mag"),
-    #.....the other features & function names should be added here....
-}
-
 def plot_spectrogram(waveform, feature_name, sr=48000, hop_length=512):
+
+    # dict containing names of feature extraction functions & their y_axis type
+    FEATURES = {
+        "log_mel": (log_mel, "mel"),
+        "stft": (stft_mag_spectrogram, "mag"),
+        # .....the other features & function names should be added here....
+    }
+
     """
     Plots spectrogram for the selected audio feature
 
