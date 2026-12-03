@@ -19,6 +19,14 @@ c1 == part 1 of dataset c
 """
 
 def load_wav_files(dir_path: str | Path):
+    """
+    Recursively scans a directory for WAV audio files, parses class and subclass hierarchies from directory structure, and loads audio waveforms.
+
+    :param dir_path: str | Path, path to the root directory containing dataset audio files
+    :return: tuple (df, label_maps):
+        - df (pd.DataFrame): DataFrame containing columns 'path', 'waveform', 'sr', 'class_name', 'class_idx', 'subclass_name', 'subclass_idx'
+        - label_maps (dict): Dictionary mapping class/subclass names to indices and vice versa
+    """
     root = Path(dir_path)
     if not root.exists():
         raise FileNotFoundError(f"Directory not found: {root}")
@@ -82,7 +90,12 @@ def load_wav_files(dir_path: str | Path):
     return df, label_maps
 
 def analyse_classes_and_sample_count(df, label_maps):
-    """Print all classes and subclasses along with their sample counts."""
+    """
+    Prints summary statistics of audio classes and subclasses along with sample counts and hierarchical breakdown.
+
+    :param df: pd.DataFrame, dataset DataFrame containing class and subclass metadata
+    :param label_maps: dict, dictionary containing class and subclass mapping metadata
+    """
     total_samples = len(df)
     print(f"Total samples: {total_samples}")
 
@@ -116,6 +129,13 @@ def analyse_classes_and_sample_count(df, label_maps):
             print(f"    └── {sub_label} ({sub}): {subclass_counts.get(sub, 0)}")
 
 def compute_cqt_spectrogram(waveform: np.ndarray, sr: int = 48000):
+    """
+    Computes the Constant-Q transform (CQT) spectrogram in decibels (dB) for a given audio waveform.
+
+    :param waveform: np.ndarray, 1D audio sample array
+    :param sr: int, sample rate in Hz (default: 48000)
+    :return: np.ndarray, CQT spectrogram in dB (float32)
+    """
     cqt_complex = librosa.cqt(
         y = waveform,
         sr = sr,
@@ -129,6 +149,13 @@ def compute_cqt_spectrogram(waveform: np.ndarray, sr: int = 48000):
     return cqt_db.astype(np.float32)
 
 def plot_cqt_spectrogram(cqt_db: np.ndarray, sr: int = 48000, title: str = "Constant-Q Spectrogram"):
+    """
+    Displays and visualizes a Constant-Q transform (CQT) spectrogram with musical pitch scale on y-axis and time on x-axis.
+
+    :param cqt_db: np.ndarray, CQT spectrogram magnitude in dB
+    :param sr: int, sample rate in Hz (default: 48000)
+    :param title: str, title of the plot (default: 'Constant-Q Spectrogram')
+    """
     fig, ax = plt.subplots(figsize=(10, 4))
     img = librosa.display.specshow(
         cqt_db,
@@ -146,6 +173,12 @@ def plot_cqt_spectrogram(cqt_db: np.ndarray, sr: int = 48000, title: str = "Cons
     plt.show()
 
 def mfcc(df: pd.DataFrame):
+    """
+    Computes Mel-Frequency Cepstral Coefficients (MFCCs) for each audio waveform in the DataFrame.
+
+    :param df: pd.DataFrame, DataFrame containing 'waveform' and 'sr' columns
+    :return: pd.DataFrame, copy of input DataFrame with an added 'mfcc' column
+    """
     mfcc_list: list[np.ndarray] = []
 
     for row in df.itertuples(index=False):
@@ -160,6 +193,11 @@ def mfcc(df: pd.DataFrame):
     return out_df
 
 def plot_mfcc(row):
+    """
+    Plots the Mel-Frequency Cepstral Coefficients (MFCCs) for a single audio sample row.
+
+    :param row: pd.Series or dict-like, sample row containing 'mfcc', 'sr', and 'subclass_name'
+    """
     mfcc = row["mfcc"]
     sr = int(row["sr"])
     label = row["subclass_name"]
@@ -208,17 +246,12 @@ def log_mel(wave_form, sr=48000):
     return log_mel_spectrogram
 
 def zrc():
+    """
+    Placeholder function for computing the Zero-Crossing Rate (ZCR) of an audio signal.
+    """
     pass
 
 def plot_spectrogram(waveform, feature_name, sr=48000, hop_length=512):
-
-    # dict containing names of feature extraction functions & their y_axis type
-    FEATURES = {
-        "log_mel": (log_mel, "mel"),
-        "stft": (stft_mag_spectrogram, "mag"),
-        # .....the other features & function names should be added here....
-    }
-
     """
     Plots spectrogram for the selected audio feature
 
@@ -227,6 +260,13 @@ def plot_spectrogram(waveform, feature_name, sr=48000, hop_length=512):
     :param sr: int, sample rate in Hz
     :param hop_length: int, the length between two consecutive frames
     """
+    # dict containing names of feature extraction functions & their y_axis type
+    FEATURES = {
+        "log_mel": (log_mel, "mel"),
+        "stft": (stft_mag_spectrogram, "mag"),
+        # .....the other features & function names should be added here....
+    }
+
     function_name, y_axis = FEATURES[feature_name]  #the function to use & y_axis type
 
     spectrogram = function_name(waveform, sr=sr)
@@ -242,6 +282,11 @@ def plot_spectrogram(waveform, feature_name, sr=48000, hop_length=512):
     plt.close()
 
 def play_samples_by_class(df):
+    """
+    Randomly selects and plays back a subset of audio samples for each class in the dataset using sounddevice.
+
+    :param df: pd.DataFrame, dataset DataFrame containing 'class_name', 'subclass_name', 'waveform', 'sr', and 'path'
+    """
     if df.empty:
         print("No audio files found to play.")
         return
