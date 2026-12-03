@@ -18,7 +18,7 @@ a.b == combination of datasets a and b
 c1 == part 1 of dataset c
 """
 
-def load_wav_files(dir_path: str | Path):
+def load_wav_files(dir_path: Path):
     """
     Recursively scans a directory for WAV audio files, parses class and subclass hierarchies from directory structure, and loads audio waveforms.
 
@@ -128,7 +128,7 @@ def analyse_classes_and_sample_count(df, label_maps):
             sub_label = sub.split(":", 1)[1]
             print(f"    └── {sub_label} ({sub}): {subclass_counts.get(sub, 0)}")
 
-def compute_cqt_spectrogram(waveform: np.ndarray, sr: int = 48000):
+def compute_cqt_spectrogram_specific(waveform: np.ndarray, sr: int = 48000):
     """
     Computes the Constant-Q transform (CQT) spectrogram in decibels (dB) for a given audio waveform.
 
@@ -136,6 +136,7 @@ def compute_cqt_spectrogram(waveform: np.ndarray, sr: int = 48000):
     :param sr: int, sample rate in Hz (default: 48000)
     :return: np.ndarray, CQT spectrogram in dB (float32)
     """
+
     cqt_complex = librosa.cqt(
         y = waveform,
         sr = sr,
@@ -191,6 +192,13 @@ def mfcc(df: pd.DataFrame):
     out_df = df.copy()
     out_df["mfcc"] = mfcc_list
     return out_df
+
+def mfcc_specific(waveform: np.ndarray, sr: int):
+    mfcc = librosa.feature.mfcc(
+        y=np.asarray(waveform, dtype=np.float32),
+        sr=int(sr),
+    ).astype(np.float32)
+    return mfcc
 
 def plot_mfcc(row):
     """
@@ -309,12 +317,16 @@ def play_samples_by_class(df):
 
 def main():
 
-    df, label_maps = load_wav_files(r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a.b.c")
+    dir=r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a.b.c"
+
+    df, label_maps = load_wav_files(dir)
     analyse_classes_and_sample_count(df, label_maps)
-    play_samples_by_class(df)
+    #play_samples_by_class(df)
+
+    df = create_classification_images(df, label_maps, compute_img = True, pass_updated_df = True, save_img = True, save_location = dir)
 
     df["cqt_db"] = [
-        compute_cqt_spectrogram(row.waveform, sr=row.sr)
+        compute_cqt_spectrogram_specific(row.waveform, sr=row.sr)
         for row in df.itertuples(index=False)
     ]
     df = mfcc(df)
