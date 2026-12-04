@@ -8,6 +8,7 @@ import random
 import time
 import sounddevice as sd
 import gc
+from tqdm import tqdm
 
 """
 Dataset naming breakdown:
@@ -66,17 +67,21 @@ def load_wav_files(dir_path: Path):
 
     # Second pass: load audio and attach dynamic indices
     records = []
-    for wav_path, class_name, full_subclass in parsed_entries:
-        waveform, sr = librosa.load(wav_path, sr=None, mono=True)
-        records.append({
-            "path": str(wav_path),
-            "waveform": waveform.astype(np.float32),
-            "sr": sr,
-            "class_name": class_name,
-            "class_idx": class_to_idx[class_name],
-            "subclass_name": full_subclass,
-            "subclass_idx": subclass_to_idx[full_subclass],
-        })
+    total_files = len(parsed_entries)
+    with tqdm(total=total_files, desc="Loading WAV files", unit="record") as pbar:
+        for wav_path, class_name, full_subclass in parsed_entries:
+            waveform, sr = librosa.load(wav_path, sr=None, mono=True)
+            records.append({
+                "path": str(wav_path),
+                "waveform": waveform.astype(np.float32),
+                "sr": sr,
+                "class_name": class_name,
+                "class_idx": class_to_idx[class_name],
+                "subclass_name": full_subclass,
+                "subclass_idx": subclass_to_idx[full_subclass],
+            })
+            pbar.update(1)
+            pbar.set_postfix({"remaining": total_files - pbar.n})
 
     df = pd.DataFrame(records)
     label_maps = {
@@ -316,7 +321,7 @@ def play_samples_by_class(df):
             sd.wait()
             time.sleep(0.25)
 
-def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img: bool, pass_updated_df: bool, save_img: bool, save_location: Path, batch_size: int = 500):
+def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img: bool, pass_updated_df: bool, save_img: bool, save_location: Path, batch_size: int = 50):
     sr = 48000
     cqt_list = []
     mfcc_list = []
@@ -324,69 +329,73 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
     log_mel_list = []
 
     total_rows = len(df)
-    for start_idx in range(0, total_rows, batch_size):
-        batch_df = df.iloc[start_idx : start_idx + batch_size]
-        for _, row in batch_df.iterrows():
-            waveform = row["waveform"]
-            class_name = row["class_name"]
-            subclass_name = row["subclass_name"]
-            file_name = Path(row["path"]).name
-            audio_stem = Path(row["path"]).stem
-            subclass_folder = subclass_name.split(":", 1)[1] if ":" in str(subclass_name) else str(subclass_name)
+    with tqdm(total=total_rows, desc="Creating classification images", unit="record") as pbar:
+        for start_idx in range(0, total_rows, batch_size):
+            batch_df = df.iloc[start_idx : start_idx + batch_size]
+            for _, row in batch_df.iterrows():
+                waveform = row["waveform"]
+                class_name = row["class_name"]
+                subclass_name = row["subclass_name"]
+                file_name = Path(row["path"]).name
+                audio_stem = Path(row["path"]).stem
+                subclass_folder = subclass_name.split(":", 1)[1] if ":" in str(subclass_name) else str(subclass_name)
 
-            if compute_img:
-                features = {
-                    "cqt": lambda ax: librosa.display.specshow(
-                        compute_cqt_spectrogram_specific(waveform, sr),
-                        sr=sr,
-                        hop_length=512,
-                        fmin=librosa.note_to_hz("C1"),
-                        cmap="gray",
-                        ax=ax,
-                    ),
-                    "mfcc": lambda ax: librosa.display.specshow(
-                        mfcc_specific(waveform, sr),
-                        sr=sr,
-                        cmap="gray",
-                        ax=ax,
-                    ),
-                    "stft": lambda ax: librosa.display.specshow(
-                        stft_mag_spectrogram(waveform, sr, n_fft=4096, hop_length=512),
-                        sr=sr,
-                        cmap="gray",
-                        ax=ax,
-                    ),
-                    "log_mel": lambda ax: librosa.display.specshow(
-                        log_mel(waveform, sr),
-                        sr=sr,
-                        cmap="gray",
-                        ax=ax,
-                    ),
-                }
+                if compute_img:
+                    features = {
+                        "cqt": lambda ax: librosa.display.specshow(
+                            compute_cqt_spectrogram_specific(waveform, sr),
+                            sr=sr,
+                            hop_length=512,
+                            fmin=librosa.note_to_hz("C1"),
+                            cmap="gray",
+                            ax=ax,
+                        ),
+                        "mfcc": lambda ax: librosa.display.specshow(
+                            mfcc_specific(waveform, sr),
+                            sr=sr,
+                            cmap="gray",
+                            ax=ax,
+                        ),
+                        "stft": lambda ax: librosa.display.specshow(
+                            stft_mag_spectrogram(waveform, sr, n_fft=4096, hop_length=512),
+                            sr=sr,
+                            cmap="gray",
+                            ax=ax,
+                        ),
+                        "log_mel": lambda ax: librosa.display.specshow(
+                            log_mel(waveform, sr),
+                            sr=sr,
+                            cmap="gray",
+                            ax=ax,
+                        ),
+                    }
 
-                rendered_imgs = {}
-                for feat_name, plot_fn in features.items():
-                    fig, ax = plt.subplots()
-                    img = plot_fn(ax)
-                    rendered_imgs[feat_name] = img
+                    rendered_imgs = {}
+                    for feat_name, plot_fn in features.items():
+                        fig, ax = plt.subplots()
+                        img = plot_fn(ax)
+                        rendered_imgs[feat_name] = img
 
-                    if save_img and save_location is not None:
-                        out_dir = Path(save_location) / class_name / subclass_folder / feat_name
-                        out_dir.mkdir(parents=True, exist_ok=True)
-                        out_file = out_dir / f"{audio_stem}_{feat_name}.png"
-                        fig.savefig(out_file, format="png", bbox_inches="tight")
+                        if save_img and save_location is not None:
+                            out_dir = Path(save_location) / class_name / subclass_folder / feat_name
+                            out_dir.mkdir(parents=True, exist_ok=True)
+                            out_file = out_dir / f"{audio_stem}_{feat_name}.png"
+                            fig.savefig(out_file, format="png", bbox_inches="tight")
 
-                    fig.clf()
-                    plt.close(fig)
+                        fig.clf()
+                        plt.close(fig)
 
-                if pass_updated_df:
-                    cqt_list.append(rendered_imgs["cqt"])
-                    mfcc_list.append(rendered_imgs["mfcc"])
-                    stft_list.append(rendered_imgs["stft"])
-                    log_mel_list.append(rendered_imgs["log_mel"])
+                    if pass_updated_df:
+                        cqt_list.append(rendered_imgs["cqt"])
+                        mfcc_list.append(rendered_imgs["mfcc"])
+                        stft_list.append(rendered_imgs["stft"])
+                        log_mel_list.append(rendered_imgs["log_mel"])
 
-        plt.close("all")
-        gc.collect()
+                pbar.update(1)
+                pbar.set_postfix({"remaining": total_rows - pbar.n})
+
+            plt.close("all")
+            gc.collect()
 
     if pass_updated_df and compute_img:
         out_df = df.copy()
