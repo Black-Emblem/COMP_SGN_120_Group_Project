@@ -7,6 +7,11 @@ def main(load_images: bool, create_images: bool, play_samples: bool):
     df, label_maps = vehicle_sound_feature_extraction.load_wav_files(dir)
     vehicle_sound_feature_extraction.analyse_classes_and_sample_count(df, label_maps)
 
+    df = vehicle_sound_feature_extraction.compute_cqt_spectrogram_batch(df)
+    df = vehicle_sound_feature_extraction.mfcc_batch(df)
+    df = vehicle_sound_feature_extraction.stft_mag_spectrogram_batch(df)
+    df = vehicle_sound_feature_extraction.log_mel_batch(df)
+
     if play_samples:
         vehicle_sound_feature_extraction.play_samples_by_class(df)
 
@@ -16,9 +21,7 @@ def main(load_images: bool, create_images: bool, play_samples: bool):
     if load_images:
         df = vehicle_sound_feature_extraction.load_classification_images(df, dir, image_type = "all")
 
-    df = vehicle_sound_feature_extraction.compute_cqt_spectrogram_batch(df)
 
-    df = vehicle_sound_feature_extraction.mfcc_batch(df)
     waveforms = df["waveform"].to_numpy()
 
     #for _, row in df.iterrows():

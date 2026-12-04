@@ -159,18 +159,22 @@ def compute_cqt_spectrogram_batch(df: pd.DataFrame):
 
     sr = 48000
     cqt_list: list[np.ndarray] = []
-    for _, row in df.iterrows():
-        cqt_complex = librosa.cqt(
-            y = row.waveform,
-            sr = sr,
-            hop_length = 512,
-            fmin = librosa.note_to_hz("C1"),
-            n_bins = 84,
-            bins_per_octave = 12,
-        )
-        cqt_mag = np.abs(cqt_complex)
-        cqt_db = librosa.amplitude_to_db(cqt_mag, ref=np.max)
-        cqt_list.append(cqt_db.astype(np.float32))
+    total_rows = len(df)
+    with tqdm(total=total_rows, desc="Computing CQT spectrograms", unit="record") as pbar:
+        for _, row in df.iterrows():
+            cqt_complex = librosa.cqt(
+                y = row.waveform,
+                sr = sr,
+                hop_length = 512,
+                fmin = librosa.note_to_hz("C1"),
+                n_bins = 84,
+                bins_per_octave = 12,
+            )
+            cqt_mag = np.abs(cqt_complex)
+            cqt_db = librosa.amplitude_to_db(cqt_mag, ref=np.max)
+            cqt_list.append(cqt_db.astype(np.float32))
+            pbar.update(1)
+            pbar.set_postfix({"remaining": total_rows - pbar.n})
     out_df = df.copy()
     out_df["cqt"] = cqt_list
     return out_df
@@ -207,13 +211,16 @@ def mfcc_batch(df: pd.DataFrame):
     :return: pd.DataFrame, copy of input DataFrame with an added 'mfcc' column
     """
     mfcc_list: list[np.ndarray] = []
-
-    for row in df.itertuples(index=False):
-        mfcc = librosa.feature.mfcc(
-            y=np.asarray(row.waveform, dtype=np.float32),
-            sr=int(row.sr),
-        ).astype(np.float32)
-        mfcc_list.append(mfcc)
+    total_rows = len(df)
+    with tqdm(total=total_rows, desc="Computing MFCCs", unit="record") as pbar:
+        for row in df.itertuples(index=False):
+            mfcc = librosa.feature.mfcc(
+                y=np.asarray(row.waveform, dtype=np.float32),
+                sr=int(row.sr),
+            ).astype(np.float32)
+            mfcc_list.append(mfcc)
+            pbar.update(1)
+            pbar.set_postfix({"remaining": total_rows - pbar.n})
 
     out_df = df.copy()
     out_df["mfcc"] = mfcc_list
@@ -248,13 +255,17 @@ def stft_mag_spectrogram_batch(df: pd.DataFrame):
     hop_length = 512
 
     stft_list: list[np.ndarray] = []
-    for _, row in df.iterrows():
-        stft = librosa.stft(row.waveform, n_fft=n_fft, hop_length=hop_length)
-        amplitude = np.abs(stft)
-        #adding some small value in case the amplitude is 0, which
-        #causes the log to be undefined
-        amplitude_db = 20 * np.log10(amplitude + 1e-10)
-        stft_list.append(amplitude_db)
+    total_rows = len(df)
+    with tqdm(total=total_rows, desc="Computing STFT spectrograms", unit="record") as pbar:
+        for _, row in df.iterrows():
+            stft = librosa.stft(row.waveform, n_fft=n_fft, hop_length=hop_length)
+            amplitude = np.abs(stft)
+            #adding some small value in case the amplitude is 0, which
+            #causes the log to be undefined
+            amplitude_db = 20 * np.log10(amplitude + 1e-10)
+            stft_list.append(amplitude_db)
+            pbar.update(1)
+            pbar.set_postfix({"remaining": total_rows - pbar.n})
 
     out_df = df.copy()
     out_df["stft"] = stft_list
@@ -264,10 +275,14 @@ def log_mel_batch(df: pd.DataFrame):
     sr = 48000
 
     log_mel_list: list[np.ndarray] = []
-    for _, row in df.iterrows():
-        mel_spectrogram = librosa.feature.melspectrogram(row.waveform, sr=sr,n_fft=2048,hop_length=512,n_mels=64)
-        log_mel_spectrogram = librosa.power_to_db(mel_spectrogram)
-        log_mel_list.append(log_mel_spectrogram)
+    total_rows = len(df)
+    with tqdm(total=total_rows, desc="Computing Log-mel spectrograms", unit="record") as pbar:
+        for _, row in df.iterrows():
+            mel_spectrogram = librosa.feature.melspectrogram(y=row.waveform, sr=sr, n_fft=2048, hop_length=512, n_mels=64)
+            log_mel_spectrogram = librosa.power_to_db(mel_spectrogram)
+            log_mel_list.append(log_mel_spectrogram)
+            pbar.update(1)
+            pbar.set_postfix({"remaining": total_rows - pbar.n})
 
     out_df = df.copy()
     out_df["log_mel"] = log_mel_list
