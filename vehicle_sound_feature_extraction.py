@@ -243,6 +243,37 @@ def plot_mfcc(row):
     plt.tight_layout()
     plt.show()
 
+def stft_mag_spectrogram_batch(df: pd.DataFrame):
+    n_fft = 4096
+    hop_length = 512
+
+    stft_list: list[np.ndarray] = []
+    for _, row in df.iterrows():
+        stft = librosa.stft(row.waveform, n_fft=n_fft, hop_length=hop_length)
+        amplitude = np.abs(stft)
+        #adding some small value in case the amplitude is 0, which
+        #causes the log to be undefined
+        amplitude_db = 20 * np.log10(amplitude + 1e-10)
+        stft_list.append(amplitude_db)
+
+    out_df = df.copy()
+    out_df["stft"] = stft_list
+    return out_df
+
+def log_mel_batch(df: pd.DataFrame):
+    sr = 48000
+
+    log_mel_list: list[np.ndarray] = []
+    for _, row in df.iterrows():
+        mel_spectrogram = librosa.feature.melspectrogram(row.waveform, sr=sr,n_fft=2048,hop_length=512,n_mels=64)
+        log_mel_spectrogram = librosa.power_to_db(mel_spectrogram)
+        log_mel_list.append(log_mel_spectrogram)
+
+    out_df = df.copy()
+    out_df["log_mel"] = log_mel_list
+    return out_df
+
+
 def stft_mag_spectrogram(waveform, sr=48000, n_fft=4096, hop_length=512):
     """
     computes the Short time fourier transform
@@ -363,7 +394,7 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
                 if compute_img:
                     features = {
                         "cqt": lambda ax: librosa.display.specshow(
-                            compute_cqt_spectrogram_specific(waveform, sr),
+                            row.cqt,
                             sr=sr,
                             hop_length=512,
                             fmin=librosa.note_to_hz("C1"),
@@ -371,19 +402,19 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
                             ax=ax,
                         ),
                         "mfcc": lambda ax: librosa.display.specshow(
-                            mfcc_specific(waveform, sr),
+                            row.mfcc,
                             sr=sr,
                             cmap=cmap_type,
                             ax=ax,
                         ),
                         "stft": lambda ax: librosa.display.specshow(
-                            stft_mag_spectrogram(waveform, sr, n_fft=4096, hop_length=512),
+                            row.stft,
                             sr=sr,
                             cmap=cmap_type,
                             ax=ax,
                         ),
                         "log_mel": lambda ax: librosa.display.specshow(
-                            log_mel(waveform, sr),
+                            row.log_mel,
                             sr=sr,
                             cmap=cmap_type,
                             ax=ax,
