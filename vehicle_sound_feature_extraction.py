@@ -155,6 +155,26 @@ def compute_cqt_spectrogram_specific(waveform: np.ndarray, sr: int = 48000):
     cqt_db = librosa.amplitude_to_db(cqt_mag, ref=np.max)
     return cqt_db.astype(np.float32)
 
+def compute_cqt_spectrogram_batch(df: pd.DataFrame):
+
+    sr = 48000
+    cqt_list: list[np.ndarray] = []
+    for _, row in df.iterrows():
+        cqt_complex = librosa.cqt(
+            y = row.waveform,
+            sr = sr,
+            hop_length = 512,
+            fmin = librosa.note_to_hz("C1"),
+            n_bins = 84,
+            bins_per_octave = 12,
+        )
+        cqt_mag = np.abs(cqt_complex)
+        cqt_db = librosa.amplitude_to_db(cqt_mag, ref=np.max)
+        cqt_list.append(cqt_db.astype(np.float32))
+    out_df = df.copy()
+    out_df["cqt"] = cqt_list
+    return out_df
+
 def plot_cqt_spectrogram(cqt_db: np.ndarray, sr: int = 48000, title: str = "Constant-Q Spectrogram"):
     """
     Displays and visualizes a Constant-Q transform (CQT) spectrogram with musical pitch scale on y-axis and time on x-axis.
@@ -179,7 +199,7 @@ def plot_cqt_spectrogram(cqt_db: np.ndarray, sr: int = 48000, title: str = "Cons
     plt.tight_layout()
     plt.show()
 
-def mfcc(df: pd.DataFrame):
+def mfcc_batch(df: pd.DataFrame):
     """
     Computes Mel-Frequency Cepstral Coefficients (MFCCs) for each audio waveform in the DataFrame.
 
@@ -414,7 +434,7 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
 
 def main():
 
-    dir=r"C:\Users\Kasta\OneDrive\Documents\TUNI\COMP.SGN.120\COMP_SGN_120_Group_Project_private\Datasets\Class_data\a.b.c"
+    dir=r"D:\a.b.c - Copy"
 
     df, label_maps = load_wav_files(dir)
     analyse_classes_and_sample_count(df, label_maps)
@@ -422,16 +442,14 @@ def main():
 
     df = create_classification_images(df, label_maps, compute_img = True, pass_updated_df = True, save_img = True, save_location = dir)
 
-    df["cqt_db"] = [
-        compute_cqt_spectrogram_specific(row.waveform, sr=row.sr)
-        for row in df.itertuples(index=False)
-    ]
-    df = mfcc(df)
+    df = compute_cqt_spectrogram_batch(df)
+
+    df = mfcc_batch(df)
     waveforms = df["waveform"].to_numpy()
 
     for _, row in df.iterrows():
         plot_cqt_spectrogram(
-            row["cqt_db"],
+            row["cqt"],
             sr = row["sr"],
             title = f"CQT ({row['subclass_name']})",
         )
