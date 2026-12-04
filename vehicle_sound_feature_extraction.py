@@ -373,17 +373,21 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
                     rendered_imgs = {}
                     for feat_name, plot_fn in features.items():
                         fig, ax = plt.subplots()
-                        img = plot_fn(ax)
-                        rendered_imgs[feat_name] = img
+                        plot_fn(ax)
 
+                        out_file_path = None
                         if save_img and save_location is not None:
                             out_dir = Path(save_location) / class_name / subclass_folder / feat_name
                             out_dir.mkdir(parents=True, exist_ok=True)
                             out_file = out_dir / f"{audio_stem}_{feat_name}.png"
                             fig.savefig(out_file, format="png", bbox_inches="tight")
+                            out_file_path = str(out_file)
+
+                        rendered_imgs[feat_name] = out_file_path
 
                         fig.clf()
                         plt.close(fig)
+                        del fig, ax
 
                     if pass_updated_df:
                         cqt_list.append(rendered_imgs["cqt"])
