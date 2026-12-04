@@ -250,13 +250,13 @@ def plot_mfcc(row):
     plt.tight_layout()
     plt.show()
 
-def stft_mag_spectrogram_batch(df: pd.DataFrame):
+def stft_mag_batch(df: pd.DataFrame):
     n_fft = 4096
     hop_length = 512
 
     stft_list: list[np.ndarray] = []
     total_rows = len(df)
-    with tqdm(total=total_rows, desc="Computing STFT spectrograms", unit="record") as pbar:
+    with tqdm(total=total_rows, desc="Computing STFT", unit="record") as pbar:
         for _, row in df.iterrows():
             stft = librosa.stft(row.waveform, n_fft=n_fft, hop_length=hop_length)
             amplitude = np.abs(stft)
@@ -276,7 +276,7 @@ def log_mel_batch(df: pd.DataFrame):
 
     log_mel_list: list[np.ndarray] = []
     total_rows = len(df)
-    with tqdm(total=total_rows, desc="Computing Log-mel spectrograms", unit="record") as pbar:
+    with tqdm(total=total_rows, desc="Computing Log-mel", unit="record") as pbar:
         for _, row in df.iterrows():
             mel_spectrogram = librosa.feature.melspectrogram(y=row.waveform, sr=sr, n_fft=2048, hop_length=512, n_mels=64)
             log_mel_spectrogram = librosa.power_to_db(mel_spectrogram)
