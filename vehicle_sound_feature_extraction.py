@@ -431,30 +431,41 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
 
     return None
 
+def load_classification_images(df: pd.DataFrame, save_location: Path | str, image_type: str | list[str] = "all") -> pd.DataFrame:
+    """
+    Loads file paths of classification images generated in a previous run into a copy of the DataFrame.
 
-def main():
+    :param df: pd.DataFrame containing 'class_name', 'subclass_name', 'path'
+    :param save_location: str | Path, root directory where images were saved
+    :param image_type: str | list[str], feature type to load ('cqt', 'mfcc', 'stft', 'log_mel', or 'all')
+    :param batch_size: int, optional batch size parameter for compatibility
+    :return: pd.DataFrame, copy of df with added image path column(s)
+    """
+    save_dir = Path(save_location)
+    all_features = ["cqt", "mfcc", "stft", "log_mel"]
 
-    dir=r"D:\a.b.c - Copy"
+    if isinstance(image_type, str):
+        feats = all_features if image_type.lower() == "all" else [image_type.lower()]
+    else:
+        feats = [f.lower() for f in image_type]
 
-    df, label_maps = load_wav_files(dir)
-    analyse_classes_and_sample_count(df, label_maps)
-    #play_samples_by_class(df)
+    invalid = [f for f in feats if f not in all_features]
+    if invalid:
+        raise ValueError(f"Invalid image type(s): {invalid}. Valid options: {all_features} or 'all'")
 
-    df = create_classification_images(df, label_maps, compute_img = True, pass_updated_df = True, save_img = True, save_location = dir)
+    out_df = df.copy()
 
-    df = compute_cqt_spectrogram_batch(df)
+    for feat in feats:
+        paths = []
+        for row in df.itertuples():
+            class_name = str(row.class_name)
+            subclass_name = str(row.subclass_name)
+            subclass_folder = subclass_name.split(":", 1)[1] if ":" in subclass_name else subclass_name
+            audio_stem = Path(row.path).stem
 
-    df = mfcc_batch(df)
-    waveforms = df["waveform"].to_numpy()
+            img_file = save_dir / class_name / subclass_folder / feat / f"{audio_stem}_{feat}.png"
+            paths.append(str(img_file) if img_file.exists() else None)
 
-    for _, row in df.iterrows():
-        plot_cqt_spectrogram(
-            row["cqt"],
-            sr = row["sr"],
-            title = f"CQT ({row['subclass_name']})",
-        )
-        plot_mfcc(row)
+        out_df[feat] = paths
 
-
-if __name__ == "__main__":
-    main()
+    return out_df
