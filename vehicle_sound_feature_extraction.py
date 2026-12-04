@@ -350,6 +350,160 @@ def zrc(waveform: np.ndarray):
     """
     return librosa.feature.zero_crossing_rate(y=waveform).astype(np.float32)
 
+def fourier_frequency_analysis(waveform: np.ndarray, sr: int = 48000, n_fft: int | None = None) -> dict:
+    """
+    Performs Fourier frequency analysis on a single audio waveform using 1D Fast Fourier Transform (FFT).
+
+    Computes:
+    - frequencies (Hz) for the positive half-spectrum
+    - magnitude_spectrum (linear amplitude)
+    - magnitude_db (logarithmic amplitude in dB)
+    - peak_freq (frequency in Hz with maximum magnitude)
+    - mean_freq / spectral_centroid (energy-weighted center frequency)
+    - spectral_spread (standard deviation around spectral centroid)
+    - spectral_rolloff (frequency below which 85% of spectral energy lies)
+
+    :param waveform: np.ndarray, 1D audio sample array
+    :param sr: int, sample rate in Hz (default: 48000)
+    :param n_fft: int | None, number of FFT points. If None, uses len(waveform).
+    :return: dict containing frequency analysis results and summary metrics
+    """
+    y = np.asarray(waveform, dtype=np.float32)
+    N = len(y)
+    if N == 0:
+        return {
+            "frequencies": np.array([], dtype=np.float32),
+            "magnitude": np.array([], dtype=np.float32),
+            "magnitude_db": np.array([], dtype=np.float32),
+            "peak_frequency_hz": 0.0,
+            "spectral_centroid_hz": 0.0,
+            "spectral_spread_hz": 0.0,
+            "spectral_rolloff_hz": 0.0,
+        }
+
+    fft_size = n_fft if n_fft is not None else N
+    # Compute 1D Fourier Transform (real-valued FFT)
+    fft_vals = np.fft.rfft(y, n=fft_size)
+    freqs = np.fft.rfftfreq(fft_size, d=1.0 / sr).astype(np.float32)
+
+    # Magnitude spectrum normalized by number of points
+    mag = (np.abs(fft_vals) * 2.0 / N).astype(np.float32)
+    if len(mag) > 0:
+        mag[0] /= 2.0  # DC component is not doubled
+        if fft_size % 2 == 0 and len(mag) == (fft_size // 2 + 1):
+            mag[-1] /= 2.0  # Nyquist component if present
+
+    # dB scale relative to max or small epsilon
+    mag_db = 20.0 * np.log10(mag + 1e-10)
+
+    # Peak frequency
+    peak_idx = int(np.argmax(mag)) if len(mag) > 0 else 0
+    peak_freq = float(freqs[peak_idx]) if len(freqs) > 0 else 0.0
+
+    # Spectral centroid (weighted mean frequency)
+    mag_sum = float(np.sum(mag))
+    if mag_sum > 1e-10:
+        centroid = float(np.sum(freqs * mag) / mag_sum)
+        # Spectral spread
+        spread = float(np.sqrt(np.sum(((freqs - centroid) ** 2) * mag) / mag_sum))
+        # Spectral rolloff (85% energy cutoff)
+        cum_mag = np.cumsum(mag)
+        rolloff_idx = int(np.searchsorted(cum_mag, 0.85 * mag_sum))
+        rolloff_idx = min(rolloff_idx, len(freqs) - 1)
+        rolloff = float(freqs[rolloff_idx])
+    else:
+        centroid = 0.0
+        spread = 0.0
+        rolloff = 0.0
+
+    return {
+        "frequencies": freqs,
+        "magnitude": mag,
+        "magnitude_db": mag_db.astype(np.float32),
+        "peak_frequency_hz": peak_freq,
+        "spectral_centroid_hz": centroid,
+        "spectral_spread_hz": spread,
+        "spectral_rolloff_hz": rolloff,
+    }
+
+def analyze_frequency_content_fourier(df: pd.DataFrame, n_fft: int | None = None) -> pd.DataFrame:
+    """
+    Analyzes the frequency content of each entry in the DataFrame using Fourier Transform.
+
+    Iterates through each row in the DataFrame, computes the Fourier frequency spectrum and key
+    spectral metrics (peak frequency, spectral centroid, spectral spread, spectral rolloff) from
+    the waveform and sample rate, and adds them to a copy of the DataFrame.
+
+    Added columns:
+    - 'fourier_analysis': dict containing frequencies, magnitude, magnitude_db, and summary metrics
+    - 'fourier_peak_freq': peak frequency in Hz
+    - 'fourier_centroid': spectral centroid (weighted mean frequency) in Hz
+    - 'fourier_rolloff': 85% spectral rolloff frequency in Hz
+
+    :param df: pd.DataFrame, dataset DataFrame containing 'waveform' and optional 'sr' column
+    :param n_fft: int | None, optional fixed FFT window size (defaults to waveform length per entry)
+    :return: pd.DataFrame, copy of df with Fourier analysis results added
+    """
+    total_rows = len(df)
+    analysis_list = []
+    peak_freqs = []
+    centroids = []
+    rolloffs = []
+
+    with tqdm(total=total_rows, desc="Analyzing frequency content (Fourier)", unit="record") as pbar:
+        for row in df.itertuples():
+            waveform = getattr(row, "waveform")
+            sr = int(getattr(row, "sr", 48000))
+            res = fourier_frequency_analysis(waveform=waveform, sr=sr, n_fft=n_fft)
+
+            analysis_list.append(res)
+            peak_freqs.append(res["peak_frequency_hz"])
+            centroids.append(res["spectral_centroid_hz"])
+            rolloffs.append(res["spectral_rolloff_hz"])
+
+            pbar.update(1)
+            pbar.set_postfix({"remaining": total_rows - pbar.n})
+
+    out_df = df.copy()
+    out_df["fourier_analysis"] = analysis_list
+    out_df["fourier_peak_freq"] = peak_freqs
+    out_df["fourier_centroid"] = centroids
+    out_df["fourier_rolloff"] = rolloffs
+    return out_df
+
+# Alias matching the batch naming pattern in vehicle_sound_feature_extraction
+fourier_batch = analyze_frequency_content_fourier
+
+def plot_fourier_spectrum(analysis_result: dict, title: str = "Fourier Frequency Spectrum", max_freq: float | None = None):
+    """
+    Plots the Fourier frequency magnitude spectrum (linear or dB).
+
+    :param analysis_result: dict, dictionary returned by fourier_frequency_analysis
+    :param title: str, title of the plot
+    :param max_freq: float | None, maximum frequency (Hz) to display on x-axis
+    """
+    freqs = analysis_result["frequencies"]
+    mag = analysis_result["magnitude"]
+    peak_freq = analysis_result.get("peak_frequency_hz", 0.0)
+    centroid = analysis_result.get("spectral_centroid_hz", 0.0)
+
+    if max_freq is not None:
+        mask = freqs <= max_freq
+        freqs = freqs[mask]
+        mag = mag[mask]
+
+    fig, ax = plt.subplots(figsize=(10, 4))
+    ax.plot(freqs, mag, color="b", lw=1, label="Magnitude")
+    ax.axvline(peak_freq, color="r", linestyle="--", alpha=0.7, label=f"Peak: {peak_freq:.1f} Hz")
+    ax.axvline(centroid, color="g", linestyle=":", alpha=0.7, label=f"Centroid: {centroid:.1f} Hz")
+    ax.set_xlabel("Frequency (Hz)")
+    ax.set_ylabel("Magnitude")
+    ax.set_title(title)
+    ax.grid(True, alpha=0.3)
+    ax.legend()
+    plt.tight_layout()
+    plt.show()
+
 def plot_spectrogram(waveform, feature_name, sr=48000, hop_length=512):
     """
     Plots spectrogram for the selected audio feature
@@ -458,7 +612,7 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
                             ax=ax,
                         ),
                         "zrc": lambda ax: librosa.display.specshow(
-                            row.zrc,
+                            np.repeat(row.zrc, 64, axis=0) if row.zrc.ndim == 2 and row.zrc.shape[0] == 1 else row.zrc,
                             sr=sr,
                             cmap=cmap_type,
                             ax=ax,
