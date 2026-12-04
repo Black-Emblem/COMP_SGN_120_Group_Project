@@ -11,7 +11,7 @@ def main(load_images: bool, create_images: bool, play_samples: bool):
         vehicle_sound_feature_extraction.play_samples_by_class(df)
 
     if create_images:
-        df = vehicle_sound_feature_extraction.create_classification_images(df, label_maps, compute_img = True, pass_updated_df = True, save_img = True, save_location = dir)
+        df = vehicle_sound_feature_extraction.create_classification_images(df, label_maps, compute_img = True, pass_updated_df = True, save_img = True, save_location = dir, cmap_type = "gray")
 
     if load_images:
         df = vehicle_sound_feature_extraction.load_classification_images(df, dir, image_type = "all")
