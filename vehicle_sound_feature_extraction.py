@@ -341,7 +341,7 @@ def play_samples_by_class(df):
             sd.wait()
             time.sleep(0.25)
 
-def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img: bool, pass_updated_df: bool, save_img: bool, save_location: Path, batch_size: int = 50):
+def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img: bool, pass_updated_df: bool, save_img: bool, save_location: Path, batch_size: int = 50, cmap_type: str = "gray"):
     sr = 48000
     cqt_list = []
     mfcc_list = []
@@ -367,25 +367,25 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
                             sr=sr,
                             hop_length=512,
                             fmin=librosa.note_to_hz("C1"),
-                            cmap="gray",
+                            cmap=cmap_type,
                             ax=ax,
                         ),
                         "mfcc": lambda ax: librosa.display.specshow(
                             mfcc_specific(waveform, sr),
                             sr=sr,
-                            cmap="gray",
+                            cmap=cmap_type,
                             ax=ax,
                         ),
                         "stft": lambda ax: librosa.display.specshow(
                             stft_mag_spectrogram(waveform, sr, n_fft=4096, hop_length=512),
                             sr=sr,
-                            cmap="gray",
+                            cmap=cmap_type,
                             ax=ax,
                         ),
                         "log_mel": lambda ax: librosa.display.specshow(
                             log_mel(waveform, sr),
                             sr=sr,
-                            cmap="gray",
+                            cmap=cmap_type,
                             ax=ax,
                         ),
                     }
@@ -454,18 +454,24 @@ def load_classification_images(df: pd.DataFrame, save_location: Path | str, imag
         raise ValueError(f"Invalid image type(s): {invalid}. Valid options: {all_features} or 'all'")
 
     out_df = df.copy()
+    feature_paths = {feat: [] for feat in feats}
+    total_rows = len(df)
 
-    for feat in feats:
-        paths = []
+    with tqdm(total=total_rows, desc="Loading classification images", unit="record") as pbar:
         for row in df.itertuples():
             class_name = str(row.class_name)
             subclass_name = str(row.subclass_name)
             subclass_folder = subclass_name.split(":", 1)[1] if ":" in subclass_name else subclass_name
             audio_stem = Path(row.path).stem
 
-            img_file = save_dir / class_name / subclass_folder / feat / f"{audio_stem}_{feat}.png"
-            paths.append(str(img_file) if img_file.exists() else None)
+            for feat in feats:
+                img_file = save_dir / class_name / subclass_folder / feat / f"{audio_stem}_{feat}.png"
+                feature_paths[feat].append(str(img_file) if img_file.exists() else None)
 
-        out_df[feat] = paths
+            pbar.update(1)
+            pbar.set_postfix({"remaining": total_rows - pbar.n})
+
+    for feat in feats:
+        out_df[feat] = feature_paths[feat]
 
     return out_df
