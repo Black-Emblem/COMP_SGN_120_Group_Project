@@ -155,12 +155,11 @@ def compute_cqt_spectrogram_specific(waveform: np.ndarray, sr: int = 48000):
     cqt_db = librosa.amplitude_to_db(cqt_mag, ref=np.max)
     return cqt_db.astype(np.float32)
 
-def compute_cqt_spectrogram_batch(df: pd.DataFrame):
-
+def compute_cqt_batch(df: pd.DataFrame):
     sr = 48000
     cqt_list: list[np.ndarray] = []
     total_rows = len(df)
-    with tqdm(total=total_rows, desc="Computing CQT spectrograms", unit="record") as pbar:
+    with tqdm(total=total_rows, desc="Computing CQT", unit="record") as pbar:
         for _, row in df.iterrows():
             cqt_complex = librosa.cqt(
                 y = row.waveform,

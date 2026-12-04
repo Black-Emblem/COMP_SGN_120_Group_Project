@@ -7,7 +7,7 @@ def main(load_images: bool, create_images: bool, play_samples: bool):
     df, label_maps = vehicle_sound_feature_extraction.load_wav_files(dir)
     vehicle_sound_feature_extraction.analyse_classes_and_sample_count(df, label_maps)
 
-    df = vehicle_sound_feature_extraction.compute_cqt_spectrogram_batch(df)
+    df = vehicle_sound_feature_extraction.compute_cqt_batch(df)
     df = vehicle_sound_feature_extraction.mfcc_batch(df)
     df = vehicle_sound_feature_extraction.stft_mag_batch(df)
     df = vehicle_sound_feature_extraction.log_mel_batch(df)
