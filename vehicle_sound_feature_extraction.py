@@ -321,11 +321,34 @@ def log_mel(wave_form, sr=48000):
 
     return log_mel_spectrogram
 
-def zrc():
+def zrc_batch(df: pd.DataFrame):
     """
-    Placeholder function for computing the Zero-Crossing Rate (ZCR) of an audio signal.
+    Computes Zero-Crossing Rate (ZCR) for each audio waveform in the DataFrame.
+
+    :param df: pd.DataFrame, DataFrame containing 'waveform' column
+    :return: pd.DataFrame, copy of input DataFrame with an added 'zrc' column
     """
-    pass
+    zrc_list: list[np.ndarray] = []
+    total_rows = len(df)
+    with tqdm(total=total_rows, desc="Computing ZCR", unit="record") as pbar:
+        for _, row in df.iterrows():
+            zcr = librosa.feature.zero_crossing_rate(y=row.waveform)
+            zrc_list.append(zcr.astype(np.float32))
+            pbar.update(1)
+            pbar.set_postfix({"remaining": total_rows - pbar.n})
+
+    out_df = df.copy()
+    out_df["zrc"] = zrc_list
+    return out_df
+
+def zrc(waveform: np.ndarray):
+    """
+    Computes the Zero-Crossing Rate (ZCR) of an audio signal.
+
+    :param waveform: np.ndarray, audio waveform
+    :return: np.ndarray, zero-crossing rate of the audio signal
+    """
+    return librosa.feature.zero_crossing_rate(y=waveform).astype(np.float32)
 
 def plot_spectrogram(waveform, feature_name, sr=48000, hop_length=512):
     """
@@ -392,6 +415,7 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
     mfcc_list = []
     stft_list = []
     log_mel_list = []
+    zrc_list = []
 
     total_rows = len(df)
     with tqdm(total=total_rows, desc="Creating classification images", unit="record") as pbar:
@@ -433,6 +457,12 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
                             cmap=cmap_type,
                             ax=ax,
                         ),
+                        "zrc": lambda ax: librosa.display.specshow(
+                            row.zrc,
+                            sr=sr,
+                            cmap=cmap_type,
+                            ax=ax,
+                        ),
                     }
 
                     rendered_imgs = {}
@@ -459,6 +489,7 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
                         mfcc_list.append(rendered_imgs["mfcc"])
                         stft_list.append(rendered_imgs["stft"])
                         log_mel_list.append(rendered_imgs["log_mel"])
+                        zrc_list.append(rendered_imgs["zrc"])
 
                 pbar.update(1)
                 pbar.set_postfix({"remaining": total_rows - pbar.n})
@@ -472,6 +503,7 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
         out_df["mfcc"] = mfcc_list
         out_df["stft"] = stft_list
         out_df["log_mel"] = log_mel_list
+        out_df["zrc"] = zrc_list
         return out_df
 
     return None
@@ -482,12 +514,12 @@ def load_classification_images(df: pd.DataFrame, save_location: Path | str, imag
 
     :param df: pd.DataFrame containing 'class_name', 'subclass_name', 'path'
     :param save_location: str | Path, root directory where images were saved
-    :param image_type: str | list[str], feature type to load ('cqt', 'mfcc', 'stft', 'log_mel', or 'all')
+    :param image_type: str | list[str], feature type to load ('cqt', 'mfcc', 'stft', 'log_mel', 'zrc', or 'all')
     :param batch_size: int, optional batch size parameter for compatibility
     :return: pd.DataFrame, copy of df with added image path column(s)
     """
     save_dir = Path(save_location)
-    all_features = ["cqt", "mfcc", "stft", "log_mel"]
+    all_features = ["cqt", "mfcc", "stft", "log_mel", "zrc"]
 
     if isinstance(image_type, str):
         feats = all_features if image_type.lower() == "all" else [image_type.lower()]

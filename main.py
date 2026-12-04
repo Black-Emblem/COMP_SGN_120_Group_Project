@@ -11,6 +11,7 @@ def main(load_images: bool, create_images: bool, play_samples: bool):
     df = vehicle_sound_feature_extraction.mfcc_batch(df)
     df = vehicle_sound_feature_extraction.stft_mag_batch(df)
     df = vehicle_sound_feature_extraction.log_mel_batch(df)
+    df = vehicle_sound_feature_extraction.zrc_batch(df)
 
     if play_samples:
         vehicle_sound_feature_extraction.play_samples_by_class(df)
@@ -35,4 +36,4 @@ def main(load_images: bool, create_images: bool, play_samples: bool):
 
 
 if __name__ == "__main__":
-    main(load_images = True,  create_images = False, play_samples = True)
+    main(load_images = True,  create_images = True, play_samples = False)
