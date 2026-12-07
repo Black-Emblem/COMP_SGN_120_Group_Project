@@ -96,23 +96,41 @@ def make_batches(X, Y, batch_size=32, shuffle=False):
     return DataLoader(TensorDataset(X_t, Y_t),
                       batch_size=batch_size, shuffle=shuffle)
 
-def get_loaders(path):
+def get_loaders(path, cache_file="dataset_cache.npz"):
     """
-    Loads the dataset and prepares it for the CNN: filters to Car and Truck,
-    computes log-mel features, splits, standardizes and makes batches.
+    Loads the dataset and prepares it for the CNN. If cache_file exists, the
+    processed data is loaded from it. Otherwise it loads the wav files, filters
+    to Car and Truck, computes log-mel features, splits, standardizes, saves
+    the result to cache_file, and makes batches.
 
-    :param path: str or Path, folder containing the class folders (Car, Truck, ...)
+    :param path: str or Path, folder containing the class folders (Car, Truck, ...),
+        only used if cache_file does not exist
+    :param cache_file: str or Path, .npz file to load the processed data from,
+        or to save it to if it does not exist yet
     :return: tuple (train_loader, val_loader, test_loader, mean, std):
        - train_loader, val_loader, test_loader: DataLoaders yielding (X, Y) batches
        - mean, std: float, training statistics used for standardization
     """
+    cache = Path(cache_file)
 
-    df, label_maps = load_wav_files(path)
-    df = df[df["class_name"].isin(["Car", "Truck"])].reset_index(drop=True)
+    if cache.exists():
+        d = np.load(cache)
+        X_train, X_val, X_test = d["X_train"], d["X_val"], d["X_test"]
+        Y_train, Y_val, Y_test = d["Y_train"], d["Y_val"], d["Y_test"]
+        mean, std = float(d["mean"]), float(d["std"])
+        print("The data is alredy found in your files!")
 
-    X, Y = build_xy(df, log_mel)
-    X_train, X_val, X_test, Y_train, Y_val, Y_test = divide_data(X, Y)
-    X_train, X_val, X_test, mean, std = standardize_data(X_train, X_val, X_test)
+    else:
+        df, label_maps = load_wav_files(path)
+        df = df[df["class_name"].isin(["Car", "Truck"])].reset_index(drop=True)
+
+        X, Y = build_xy(df, log_mel)
+        X_train, X_val, X_test, Y_train, Y_val, Y_test = divide_data(X, Y)
+        X_train, X_val, X_test, mean, std = standardize_data(X_train, X_val, X_test)
+
+        np.savez(cache, X_train=X_train, X_val=X_val, X_test=X_test,
+                 Y_train=Y_train, Y_val=Y_val, Y_test=Y_test,
+                 mean=mean, std=std)
 
     train_loader = make_batches(X_train, Y_train, shuffle=True)
     val_loader = make_batches(X_val, Y_val)
@@ -120,14 +138,15 @@ def get_loaders(path):
 
     return train_loader, val_loader, test_loader, mean, std
 
-
 def main():
-    path = Path(
-        r"C:\Users\hasan\Desktop\Intro to audio project\Datasets of other students new\Datasets_v1\a.b.c")
+
+    """This is for testing the functions"""
+    path = Path(r"C:\Users\hasan\Desktop\Intro to audio project\Datasets of other students new\Datasets_v1\a.b.c")
     train_loader, val_loader, test_loader, mean, std = get_loaders(path)
 
     xb, yb = next(iter(train_loader))
     print(xb.shape, yb.shape, yb.dtype)
+
 
 if __name__ == "__main__":
     main()
