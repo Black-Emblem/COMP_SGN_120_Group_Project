@@ -1,14 +1,201 @@
+import io
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+from PIL import Image
 import librosa
-from pandas.core import sample
 from pathlib import Path
+from typing import Sequence
 import random
 import time
 import sounddevice as sd
 import gc
 from tqdm import tqdm
+
+IMAGE_FEATURE_TO_BASE: dict[str, str] = {
+    "cqt_img": "cqt",
+    "mfcc_img": "mfcc",
+    "stft_img": "stft",
+    "log_mel_img": "log_mel",
+    "zrc_img": "zrc",
+}
+BASE_TO_IMAGE_FEATURE: dict[str, str] = {
+    base: img for img, base in IMAGE_FEATURE_TO_BASE.items()
+}
+ALL_IMAGE_FEATURES: tuple[str, ...] = tuple(IMAGE_FEATURE_TO_BASE.keys())
+DEFAULT_IMAGE_SIZE: tuple[int, int] = (128, 128)
+
+
+def is_image_feature(feature_name: str) -> bool:
+    """Returns True if ``feature_name`` refers to a spectrogram image feature."""
+    return str(feature_name).endswith("_img")
+
+
+def base_feature_name(feature_name: str) -> str:
+    """Maps an ``*_img`` feature name to its underlying numeric feature name."""
+    name = str(feature_name)
+    if name in IMAGE_FEATURE_TO_BASE:
+        return IMAGE_FEATURE_TO_BASE[name]
+    if name.endswith("_img"):
+        return name[:-4]
+    return name
+
+
+def _normalize_image_types(image_type: str | Sequence[str]) -> list[str]:
+    if isinstance(image_type, str):
+        if image_type.lower() == "all":
+            return list(ALL_IMAGE_FEATURES)
+        raw_items = [image_type.lower()]
+    else:
+        raw_items = [str(f).lower() for f in image_type]
+
+    normalized: list[str] = []
+    invalid: list[str] = []
+    for item in raw_items:
+        if item in IMAGE_FEATURE_TO_BASE:
+            feat = item
+        elif item in BASE_TO_IMAGE_FEATURE:
+            feat = BASE_TO_IMAGE_FEATURE[item]
+        else:
+            invalid.append(item)
+            continue
+        if feat not in normalized:
+            normalized.append(feat)
+
+    if invalid:
+        raise ValueError(
+            f"Invalid image type(s): {invalid}. Valid options: {list(ALL_IMAGE_FEATURES)} or 'all'"
+        )
+    return normalized
+
+
+def _get_resampling_filter():
+    resampling = getattr(Image, "Resampling", Image)
+    return resampling.BILINEAR
+
+
+def load_image_array(
+    image_path: str | Path,
+    image_size: tuple[int, int] | None = DEFAULT_IMAGE_SIZE,
+    grayscale: bool = True,
+) -> np.ndarray:
+    """
+    Loads a saved spectrogram image from disk into a ``uint8`` NumPy array.
+
+    Returns shape ``(H, W)`` when ``grayscale=True``, or ``(3, H, W)`` when
+    ``grayscale=False``.
+    """
+    path = Path(image_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Image file not found: '{path}'")
+
+    with Image.open(path) as img:
+        converted = img.convert("L" if grayscale else "RGB")
+        if image_size is not None:
+            target_h, target_w = int(image_size[0]), int(image_size[1])
+            if converted.size != (target_w, target_h):
+                converted = converted.resize((target_w, target_h), resample=_get_resampling_filter())
+        arr = np.asarray(converted, dtype=np.uint8)
+
+    if not grayscale and arr.ndim == 3:
+        arr = np.transpose(arr, (2, 0, 1))
+    return arr
+
+
+def feature_to_image_array(
+    feature_array: np.ndarray,
+    feature_name: str,
+    image_size: tuple[int, int] = DEFAULT_IMAGE_SIZE,
+) -> np.ndarray:
+    """
+    Fast deterministic conversion from a 2D numeric feature array (e.g.
+    ``log_mel``, ``mfcc``, ``cqt``, ``zrc``, ``stft``) to a ``uint8`` grayscale
+    spectrogram image of shape ``image_size`` ``(H, W)``.
+    """
+    arr = np.asarray(feature_array, dtype=np.float32)
+    if arr.ndim == 1:
+        arr = arr[np.newaxis, :]
+    elif arr.ndim != 2:
+        raise ValueError(
+            f"Expected a 1D or 2D array for '{feature_name}', got shape {arr.shape}."
+        )
+
+    base = base_feature_name(feature_name)
+    if base == "zrc" and arr.shape[0] == 1:
+        arr = np.repeat(arr, 64, axis=0)
+
+    # Flip vertically so low frequencies sit at the bottom, matching librosa.display.specshow
+    arr = np.flipud(arr)
+    finite_mask = np.isfinite(arr)
+    if not finite_mask.any():
+        scaled = np.zeros(arr.shape, dtype=np.uint8)
+    else:
+        vmin = float(arr[finite_mask].min())
+        vmax = float(arr[finite_mask].max())
+        if vmax - vmin < 1e-8:
+            scaled = np.zeros(arr.shape, dtype=np.uint8)
+        else:
+            norm = np.where(finite_mask, (arr - vmin) / (vmax - vmin), 0.0)
+            scaled = np.clip(np.round(norm * 255.0), 0.0, 255.0).astype(np.uint8)
+
+    pil_img = Image.fromarray(scaled, mode="L")
+    if image_size is not None:
+        target_h, target_w = int(image_size[0]), int(image_size[1])
+        if pil_img.size != (target_w, target_h):
+            pil_img = pil_img.resize((target_w, target_h), resample=_get_resampling_filter())
+    return np.asarray(pil_img, dtype=np.uint8)
+
+
+def _plot_feature_on_ax(ax, feature_array: np.ndarray, img_feat_name: str, sr: int, cmap_type: str) -> None:
+    base = base_feature_name(img_feat_name)
+    arr = np.asarray(feature_array)
+    if base == "cqt":
+        librosa.display.specshow(
+            arr,
+            sr=sr,
+            hop_length=512,
+            fmin=librosa.note_to_hz("C1"),
+            cmap=cmap_type,
+            ax=ax,
+        )
+    elif base == "zrc":
+        zrc_2d = np.repeat(arr, 64, axis=0) if arr.ndim == 2 and arr.shape[0] == 1 else arr
+        librosa.display.specshow(zrc_2d, sr=sr, cmap=cmap_type, ax=ax)
+    else:
+        librosa.display.specshow(arr, sr=sr, cmap=cmap_type, ax=ax)
+
+
+def render_feature_image_array(
+    feature_array: np.ndarray,
+    feature_name: str,
+    sr: int = 48000,
+    cmap_type: str = "gray",
+    image_size: tuple[int, int] | None = DEFAULT_IMAGE_SIZE,
+) -> np.ndarray:
+    """
+    Renders a single spectrogram feature with ``librosa.display.specshow`` into
+    an in-memory PNG and returns a ``uint8`` grayscale array of shape ``(H, W)``
+    matching ``create_classification_images``.
+    """
+    img_feat = feature_name if is_image_feature(feature_name) else BASE_TO_IMAGE_FEATURE.get(feature_name, f"{feature_name}_img")
+    fig = Figure()
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot(1, 1, 1)
+    _plot_feature_on_ax(ax, feature_array, img_feat, sr=int(sr), cmap_type=cmap_type)
+
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", bbox_inches="tight")
+    fig.clf()
+    buf.seek(0)
+    with Image.open(buf) as img:
+        converted = img.convert("L")
+        if image_size is not None:
+            target_h, target_w = int(image_size[0]), int(image_size[1])
+            if converted.size != (target_w, target_h):
+                converted = converted.resize((target_w, target_h), resample=_get_resampling_filter())
+        return np.asarray(converted, dtype=np.uint8)
 
 """
 Dataset naming breakdown:
@@ -471,9 +658,6 @@ def analyze_frequency_content_fourier(df: pd.DataFrame, n_fft: int | None = None
     out_df["fourier_rolloff"] = rolloffs
     return out_df
 
-# Alias matching the batch naming pattern in vehicle_sound_feature_extraction
-fourier_batch = analyze_frequency_content_fourier
-
 def plot_fourier_spectrum(analysis_result: dict, title: str = "Fourier Frequency Spectrum", max_freq: float | None = None):
     """
     Plots the Fourier frequency magnitude spectrum (linear or dB).
@@ -563,87 +747,90 @@ def play_samples_by_class(df):
             sd.wait()
             time.sleep(0.25)
 
-def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img: bool, pass_updated_df: bool, save_img: bool, save_location: Path, batch_size: int = 50, cmap_type: str = "gray"):
-    sr = 48000
-    cqt_list = []
-    mfcc_list = []
-    stft_list = []
-    log_mel_list = []
-    zrc_list = []
+def create_classification_images(
+    df: pd.DataFrame,
+    label_maps: set | dict | None = None,
+    compute_img: bool = True,
+    pass_updated_df: bool = True,
+    save_img: bool = True,
+    save_location: Path | str | None = None,
+    batch_size: int = 50,
+    cmap_type: str = "gray",
+    image_type: str | Sequence[str] = "all",
+    overwrite: bool = False,
+):
+    """
+    Renders spectrogram classification images for features present in ``df`` and
+    stores their PNG paths under ``*_img`` columns (``cqt_img``, ``mfcc_img``,
+    ``stft_img``, ``log_mel_img``, ``zrc_img``).
+    """
+    if isinstance(image_type, str) and image_type.lower() == "all":
+        feats_to_render = [
+            img_feat
+            for img_feat, base_feat in IMAGE_FEATURE_TO_BASE.items()
+            if base_feat in df.columns
+        ]
+        if not feats_to_render:
+            raise ValueError(
+                "DataFrame contains none of the numeric feature columns needed to render images "
+                f"({list(IMAGE_FEATURE_TO_BASE.values())})."
+            )
+    else:
+        feats_to_render = _normalize_image_types(image_type)
+        missing_base = [
+            IMAGE_FEATURE_TO_BASE[f]
+            for f in feats_to_render
+            if IMAGE_FEATURE_TO_BASE[f] not in df.columns
+        ]
+        if missing_base:
+            raise ValueError(
+                f"DataFrame is missing numeric feature column(s) required to render {feats_to_render}: {missing_base}"
+            )
 
+    rendered_lists: dict[str, list[str | None]] = {feat: [] for feat in feats_to_render}
     total_rows = len(df)
+    has_sr = "sr" in df.columns
+
     with tqdm(total=total_rows, desc="Creating classification images", unit="record") as pbar:
         for start_idx in range(0, total_rows, batch_size):
             batch_df = df.iloc[start_idx : start_idx + batch_size]
             for _, row in batch_df.iterrows():
-                waveform = row["waveform"]
-                class_name = row["class_name"]
-                subclass_name = row["subclass_name"]
-                file_name = Path(row["path"]).name
+                sr = int(row["sr"]) if has_sr and pd.notna(row["sr"]) else 48000
+                class_name = str(row["class_name"])
+                subclass_name = str(row["subclass_name"])
                 audio_stem = Path(row["path"]).stem
-                subclass_folder = subclass_name.split(":", 1)[1] if ":" in str(subclass_name) else str(subclass_name)
+                subclass_folder = subclass_name.split(":", 1)[1] if ":" in subclass_name else subclass_name
 
                 if compute_img:
-                    features = {
-                        "cqt": lambda ax: librosa.display.specshow(
-                            row.cqt,
-                            sr=sr,
-                            hop_length=512,
-                            fmin=librosa.note_to_hz("C1"),
-                            cmap=cmap_type,
-                            ax=ax,
-                        ),
-                        "mfcc": lambda ax: librosa.display.specshow(
-                            row.mfcc,
-                            sr=sr,
-                            cmap=cmap_type,
-                            ax=ax,
-                        ),
-                        "stft": lambda ax: librosa.display.specshow(
-                            row.stft,
-                            sr=sr,
-                            cmap=cmap_type,
-                            ax=ax,
-                        ),
-                        "log_mel": lambda ax: librosa.display.specshow(
-                            row.log_mel,
-                            sr=sr,
-                            cmap=cmap_type,
-                            ax=ax,
-                        ),
-                        "zrc": lambda ax: librosa.display.specshow(
-                            np.repeat(row.zrc, 64, axis=0) if row.zrc.ndim == 2 and row.zrc.shape[0] == 1 else row.zrc,
-                            sr=sr,
-                            cmap=cmap_type,
-                            ax=ax,
-                        ),
-                    }
+                    for feat_name in feats_to_render:
+                        base_col = IMAGE_FEATURE_TO_BASE[feat_name]
+                        out_file_path: str | None = None
 
-                    rendered_imgs = {}
-                    for feat_name, plot_fn in features.items():
-                        fig, ax = plt.subplots()
-                        plot_fn(ax)
-
-                        out_file_path = None
                         if save_img and save_location is not None:
                             out_dir = Path(save_location) / class_name / subclass_folder / feat_name
-                            out_dir.mkdir(parents=True, exist_ok=True)
                             out_file = out_dir / f"{audio_stem}_{feat_name}.png"
-                            fig.savefig(out_file, format="png", bbox_inches="tight")
-                            out_file_path = str(out_file)
+                            if out_file.is_file() and not overwrite:
+                                out_file_path = str(out_file)
+                            else:
+                                out_dir.mkdir(parents=True, exist_ok=True)
+                                fig = Figure()
+                                FigureCanvasAgg(fig)
+                                ax = fig.add_subplot(1, 1, 1)
+                                _plot_feature_on_ax(ax, row[base_col], feat_name, sr=sr, cmap_type=cmap_type)
+                                fig.savefig(out_file, format="png", bbox_inches="tight")
+                                fig.clf()
+                                del fig, ax
+                                out_file_path = str(out_file)
+                        else:
+                            fig = Figure()
+                            FigureCanvasAgg(fig)
+                            ax = fig.add_subplot(1, 1, 1)
+                            _plot_feature_on_ax(ax, row[base_col], feat_name, sr=sr, cmap_type=cmap_type)
+                            fig.clf()
+                            del fig, ax
 
-                        rendered_imgs[feat_name] = out_file_path
-
-                        fig.clf()
-                        plt.close(fig)
-                        del fig, ax
-
-                    if pass_updated_df:
-                        cqt_list.append(rendered_imgs["cqt"])
-                        mfcc_list.append(rendered_imgs["mfcc"])
-                        stft_list.append(rendered_imgs["stft"])
-                        log_mel_list.append(rendered_imgs["log_mel"])
-                        zrc_list.append(rendered_imgs["zrc"])
+                        if pass_updated_df:
+                            rendered_lists[feat_name].append(out_file_path)
 
                 pbar.update(1)
                 pbar.set_postfix({"remaining": total_rows - pbar.n})
@@ -653,36 +840,23 @@ def create_classification_images(df: pd.DataFrame, label_maps: set, compute_img:
 
     if pass_updated_df and compute_img:
         out_df = df.copy()
-        out_df["cqt"] = cqt_list
-        out_df["mfcc"] = mfcc_list
-        out_df["stft"] = stft_list
-        out_df["log_mel"] = log_mel_list
-        out_df["zrc"] = zrc_list
+        for feat_name in feats_to_render:
+            out_df[feat_name] = rendered_lists[feat_name]
         return out_df
 
     return None
 
-def load_classification_images(df: pd.DataFrame, save_location: Path | str, image_type: str | list[str] = "all") -> pd.DataFrame:
+def load_classification_images(df: pd.DataFrame, save_location: Path | str, image_type: str | Sequence[str] = "all") -> pd.DataFrame:
     """
     Loads file paths of classification images generated in a previous run into a copy of the DataFrame.
 
     :param df: pd.DataFrame containing 'class_name', 'subclass_name', 'path'
     :param save_location: str | Path, root directory where images were saved
-    :param image_type: str | list[str], feature type to load ('cqt', 'mfcc', 'stft', 'log_mel', 'zrc', or 'all')
-    :param batch_size: int, optional batch size parameter for compatibility
-    :return: pd.DataFrame, copy of df with added image path column(s)
+    :param image_type: str | Sequence[str], feature type to load ('cqt_img', 'mfcc_img', 'stft_img', 'log_mel_img', 'zrc_img', base names, or 'all')
+    :return: pd.DataFrame, copy of df with added ``*_img`` path column(s)
     """
     save_dir = Path(save_location)
-    all_features = ["cqt", "mfcc", "stft", "log_mel", "zrc"]
-
-    if isinstance(image_type, str):
-        feats = all_features if image_type.lower() == "all" else [image_type.lower()]
-    else:
-        feats = [f.lower() for f in image_type]
-
-    invalid = [f for f in feats if f not in all_features]
-    if invalid:
-        raise ValueError(f"Invalid image type(s): {invalid}. Valid options: {all_features} or 'all'")
+    feats = _normalize_image_types(image_type)
 
     out_df = df.copy()
     feature_paths = {feat: [] for feat in feats}
@@ -696,8 +870,13 @@ def load_classification_images(df: pd.DataFrame, save_location: Path | str, imag
             audio_stem = Path(row.path).stem
 
             for feat in feats:
+                base_feat = IMAGE_FEATURE_TO_BASE[feat]
                 img_file = save_dir / class_name / subclass_folder / feat / f"{audio_stem}_{feat}.png"
-                feature_paths[feat].append(str(img_file) if img_file.exists() else None)
+                if img_file.exists():
+                    feature_paths[feat].append(str(img_file))
+                else:
+                    legacy_file = save_dir / class_name / subclass_folder / base_feat / f"{audio_stem}_{base_feat}.png"
+                    feature_paths[feat].append(str(legacy_file) if legacy_file.exists() else None)
 
             pbar.update(1)
             pbar.set_postfix({"remaining": total_rows - pbar.n})
