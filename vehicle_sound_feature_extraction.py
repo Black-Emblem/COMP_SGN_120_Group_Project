@@ -197,15 +197,6 @@ def render_feature_image_array(
                 converted = converted.resize((target_w, target_h), resample=_get_resampling_filter())
         return np.asarray(converted, dtype=np.uint8)
 
-"""
-Dataset naming breakdown:
-a == samples from students found in freesound.org
-b == samples that we have recorded
-c == third-party datasets
-
-a.b == combination of datasets a and b
-c1 == part 1 of dataset c
-"""
 
 def load_wav_files(dir_path: Path):
     """
