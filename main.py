@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 import dataset_buider
+import multi_modal
 import numpy as np
 import pandas as pd
 import vehicle_sound_feature_extraction as vsfe
@@ -92,37 +93,46 @@ def _has_saved_dataset(
 
 def _load_sample_df_from_saved_dataset(
     dataset_dir: Path,
-    feature_name: str,
+    feature_name: str | Sequence[str],
     max_samples: int = 20,
     split: str = "test",
 ) -> pd.DataFrame:
-    """Loads up to ``max_samples`` rows and precomputed features from a saved split."""
+    """Loads up to ``max_samples`` rows and precomputed feature(s) from a saved split."""
     split_dir = dataset_dir / split
-    feat_path = split_dir / f"{feature_name}.npy"
     manifest_path = split_dir / "manifest.csv"
+    feat_names = (feature_name,) if isinstance(feature_name, str) else tuple(dict.fromkeys(feature_name))
 
-    if feat_path.is_file():
+    loaded_features: dict[str, list[np.ndarray]] = {}
+    n_samples: int | None = None
+
+    for feat in feat_names:
+        feat_path = split_dir / f"{feat}.npy"
+        if not feat_path.is_file():
+            continue
         arr = np.load(feat_path, mmap_mode="r")
         try:
             n = min(max_samples, len(arr))
-            samples = [np.array(arr[i], copy=True) for i in range(n)]
+            n_samples = n if n_samples is None else min(n_samples, n)
+            loaded_features[feat] = [np.array(arr[i], copy=True) for i in range(n_samples)]
         finally:
             mmap_obj = getattr(arr, "_mmap", None)
             if mmap_obj is not None:
                 mmap_obj.close()
 
+    if loaded_features and n_samples is not None:
         if manifest_path.is_file():
-            sample_df = pd.read_csv(manifest_path).iloc[:n].copy().reset_index(drop=True)
+            sample_df = pd.read_csv(manifest_path).iloc[:n_samples].copy().reset_index(drop=True)
         else:
-            sample_df = pd.DataFrame(index=range(n))
-        sample_df[feature_name] = samples
+            sample_df = pd.DataFrame(index=range(n_samples))
+        for feat, samples in loaded_features.items():
+            sample_df[feat] = samples[:n_samples]
         return sample_df
 
     if manifest_path.is_file():
         return pd.read_csv(manifest_path).iloc[:max_samples].copy().reset_index(drop=True)
 
     raise FileNotFoundError(
-        f"Neither '{feat_path}' nor '{manifest_path}' exists in saved dataset '{dataset_dir}'."
+        f"Neither feature .npy file(s) {list(feat_names)} nor '{manifest_path}' exist in saved dataset '{dataset_dir}'."
     )
 
 
@@ -331,6 +341,202 @@ def main(
     }
 
 
+def run_multi_modal(
+    load_images: bool = False,
+    create_images: bool = False,
+    play_samples: bool = False,
+    train_model: bool = True,
+    evaluate_model: bool = True,
+    predict_samples: bool = False,
+    data_dir: str | Path = r"D:\a.b.c",
+    dataset_output_dir: str | Path = r"artifacts\datasets\a.b.c_all_subclasses_80_10_10",
+    model_output_dir: str | Path = r"artifacts\models\multi_modal_all_subclasses",
+    label_level: str = "subclass",
+    target_labels: Sequence[str] | Mapping[str, Sequence[str]] | None = None,
+    dataset_features: Sequence[str] = DEFAULT_DATASET_FEATURES,
+    image_size: tuple[int, int] = vsfe.DEFAULT_IMAGE_SIZE,
+    mm_config: object | None = None,
+    predict_wav_paths: str | Path | Sequence[str | Path] | None = None,
+    overwrite_dataset: bool = False,
+    overwrite_model: bool = False,
+) -> dict:
+    """
+    Runs the Multi-Modal Fusion pipeline across all populated subclasses and all
+    extracted audio features, skipping WAV loading and feature extraction when
+    a complete cached dataset already exists.
+    """
+    dataset_path = Path(dataset_output_dir)
+    checkpoint_path = Path(model_output_dir) / "best_model.pt"
+    cfg = mm_config if mm_config is not None else multi_modal.MultiModalConfig()
+
+    has_saved_model = checkpoint_path.is_file()
+    need_train_dataset = train_model and (overwrite_model or not has_saved_model)
+    need_dataset_for_pipeline = (
+        need_train_dataset
+        or evaluate_model
+        or (predict_samples and predict_wav_paths is None)
+    )
+    if need_dataset_for_pipeline and cfg.features is not None:
+        features_to_build = tuple(dict.fromkeys((*dataset_features, *cfg.features)))
+    else:
+        features_to_build = tuple(dict.fromkeys(dataset_features))
+
+    has_saved_dataset = _has_saved_dataset(dataset_path, required_features=features_to_build)
+    need_build_dataset = overwrite_dataset or (need_dataset_for_pipeline and not has_saved_dataset)
+    need_features = need_build_dataset or create_images
+    need_wavs = need_features or play_samples or (load_images and not has_saved_dataset)
+
+    df = None
+    label_maps = None
+
+    if need_wavs:
+        df, label_maps = vsfe.load_wav_files(str(data_dir))
+        vsfe.analyse_classes_and_sample_count(df, label_maps)
+        if (
+            need_build_dataset
+            and target_labels is not None
+            and not play_samples
+        ):
+            df, _ = dataset_buider.resolve_target_labels(
+                df=df,
+                label_level=label_level,
+                target_labels=target_labels,
+            )
+            gc.collect()
+
+    if need_features:
+        needed_feature_set = set(features_to_build) if need_build_dataset else set()
+        if create_images:
+            requested_img_feats = [f for f in features_to_build if vsfe.is_image_feature(f)]
+            needed_feature_set.update(
+                requested_img_feats if requested_img_feats else ("cqt_img", "mfcc_img", "log_mel_img", "zrc_img")
+            )
+
+        if {"cqt", "cqt_img"} & needed_feature_set:
+            df = vsfe.compute_cqt_batch(df)
+        if {"mfcc", "mfcc_img"} & needed_feature_set:
+            df = vsfe.mfcc_batch(df)
+        if {"stft", "stft_img"} & needed_feature_set:
+            df = vsfe.stft_mag_batch(df)
+        if {"log_mel", "log_mel_img"} & needed_feature_set:
+            df = vsfe.log_mel_batch(df)
+        if {"zrc", "zrc_img"} & needed_feature_set:
+            df = vsfe.zrc_batch(df)
+        if {"fourier_peak_freq", "fourier_centroid", "fourier_rolloff"} & needed_feature_set:
+            df = _extract_fourier_scalars(df)
+
+        if not play_samples and "waveform" not in needed_feature_set and "waveform" in df.columns:
+            df = df.drop(columns=["waveform"])
+            gc.collect()
+
+    img_feats_to_handle = [f for f in features_to_build if vsfe.is_image_feature(f)]
+
+    if create_images and df is not None:
+        df = vsfe.create_classification_images(
+            df,
+            label_maps,
+            compute_img=True,
+            pass_updated_df=True,
+            save_img=True,
+            save_location=str(data_dir),
+            cmap_type="gray",
+            image_type=img_feats_to_handle if img_feats_to_handle else "all",
+        )
+    elif load_images and df is not None:
+        df = vsfe.load_classification_images(
+            df,
+            str(data_dir),
+            image_type=img_feats_to_handle if img_feats_to_handle else "all",
+        )
+
+    if need_build_dataset:
+        dataset_path = dataset_buider.build_dataset(
+            df=df,
+            output_dir=dataset_output_dir,
+            features=features_to_build,
+            label_maps=label_maps,
+            label_level=label_level,
+            target_labels=target_labels,
+            train_ratio=0.8,
+            val_ratio=0.1,
+            seed=28,
+            image_size=image_size,
+            overwrite=overwrite_dataset or not has_saved_dataset,
+        )
+        if not play_samples:
+            del df
+            df = None
+            gc.collect()
+    elif has_saved_dataset and need_dataset_for_pipeline:
+        print(
+            f"Saved dataset found at '{dataset_path}'. "
+            "Skipping WAV loading and feature extraction (set overwrite_dataset=True to rebuild)."
+        )
+
+    model_bundle = None
+    eval_metrics = None
+    predictions = None
+
+    if train_model:
+        model_bundle = multi_modal.train_model(
+            dataset_dir=dataset_path,
+            model_dir=model_output_dir,
+            config=cfg,
+            overwrite=overwrite_model,
+        )
+
+    if evaluate_model:
+        if model_bundle is None:
+            model_bundle = multi_modal.load_model(checkpoint_path)
+        eval_metrics = multi_modal.evaluate_model(
+            checkpoint_or_bundle=model_bundle,
+            dataset_dir=dataset_path,
+            output_dir=model_output_dir,
+        )
+
+    if predict_samples:
+        if model_bundle is None:
+            model_bundle = multi_modal.load_model(checkpoint_path)
+        if predict_wav_paths is not None:
+            predictions = multi_modal.predict_wav(
+                audio_path=predict_wav_paths,
+                checkpoint_or_bundle=model_bundle,
+                top_k=3,
+            )
+        elif df is not None:
+            sample_indices = list(range(min(30, len(df))))
+            predictions = multi_modal.predict_from_dataframe(
+                df=df,
+                checkpoint_or_bundle=model_bundle,
+                indices=sample_indices,
+                top_k=3,
+            )
+        else:
+            sample_df = _load_sample_df_from_saved_dataset(
+                dataset_dir=dataset_path,
+                feature_name=model_bundle["active_features"],
+                max_samples=30,
+                split="test",
+            )
+            predictions = multi_modal.predict_from_dataframe(
+                df=sample_df,
+                checkpoint_or_bundle=model_bundle,
+                top_k=3,
+            )
+        _print_predictions(predictions)
+
+    if play_samples and df is not None:
+        vsfe.play_samples_by_class(df)
+
+    return {
+        "dataset_dir": dataset_path,
+        "checkpoint_path": checkpoint_path,
+        "model_bundle": model_bundle,
+        "eval_metrics": eval_metrics,
+        "predictions": predictions,
+    }
+
+
 if __name__ == "__main__":
     """
     Dataset naming breakdown:
@@ -345,9 +551,19 @@ if __name__ == "__main__":
         load_images=False,
         create_images=False,
         play_samples=False,
-        train_model=True,
+        train_model=False,
         evaluate_model=True,
         predict_samples=True,
         overwrite_dataset = False,
-        overwrite_model = True,
+        overwrite_model = False,
+    )
+    run_multi_modal(
+        load_images=False,
+        create_images=False,
+        play_samples=False,
+        train_model=False,
+        evaluate_model=True,
+        predict_samples=True,
+        overwrite_dataset = False,
+        overwrite_model = False,
     )
