@@ -55,8 +55,8 @@ class MultiModalConfig:
     modality_dropout: float = 0.10
     batch_size: int = 32
     epochs: int = 500
-    learning_rate: float = 1e-3
-    weight_decay: float = 3e-4
+    learning_rate: float = 0.001
+    weight_decay: float = 0.0003
     label_smoothing: float = 0.05
     use_class_weights: bool = True
     class_weight_power: float = 0.5
@@ -71,7 +71,7 @@ class MultiModalConfig:
     confidence_threshold: float = 0.70
     sample_rate: int = 48000
     duration_sec: float = 6.0
-    seed: int = 42
+    seed: int = random.randrange(1,1000)
     selected_classes: tuple[str, ...] | None = None
 
     @classmethod

@@ -67,7 +67,7 @@ class CNN2DConfig:
     confidence_threshold: float = 0.70
     sample_rate: int = 48000
     duration_sec: float = 6.0
-    seed: int = 42
+    seed: int = random.randrange(1,1000)
     selected_classes: tuple[str, ...] | None = None
 
     @classmethod
