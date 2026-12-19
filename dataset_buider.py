@@ -60,7 +60,7 @@ def save_cache(df: pd.DataFrame, label_maps: Mapping[str, int], f_name: str = r"
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     with open(cache_path, "wb") as f:
         pickle.dump({"df": df, "label_maps": label_maps}, f, protocol=pickle.HIGHEST_PROTOCOL)
-    print("Cached df shaved")
+    print("Cached df saved")
 
 def load_cache(f_name) -> tuple[pd.DataFrame, Mapping[str, int]]:
     print("Started loading df at location: ", f_name)
@@ -590,7 +590,7 @@ def save_datasets(
     time_str = now.strftime("%H-%M-%S")
     name = f"{dataset_name}_{time_str}_datasets.pkl"
     cache_path = Path(path) / name
-    print("Started shaving datasets at location: ", cache_path)
+    print("Started saving datasets at location: ", cache_path)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     with open(cache_path, "wb") as f:
         pickle.dump({
@@ -603,7 +603,7 @@ def save_datasets(
             "test_loader": test_loader,
             "metadata": metadata,
         }, f, protocol=pickle.HIGHEST_PROTOCOL)
-    print("Cached datasets shaved with name: ", name)
+    print("Cached datasets saved with name: ", name)
     return name
 
 
