@@ -1,7 +1,9 @@
 import importlib
+import os
 from soupsieve.css_types import Null
 from pathlib import Path
 
+import torch
 import vehicle_sound_feature_extraction as vsfe
 import dataset_buider
 import multi_modal
@@ -17,6 +19,81 @@ def print_predictions(predictions: dict | list[dict]) -> None:
         status = "CONFIDENT" if item["is_confident"] else "LOW_CONF"
         prefix = f"[true={true_lbl}] " if true_lbl else ""
         print(f"  {prefix}{source} -> {item['predicted_label']} [{status}] | top-k: {top_str}")
+
+
+def report_training_device_capabilities(
+    train_loader=None,
+    device: str | torch.device | None = None,
+    multi_modal_use_amp: bool = True,
+) -> dict:
+    """
+    Reports which device is used for training both models (2D CNN and Multi-Modal)
+    and whether the device is being utilized to its full capabilities.
+    """
+    cuda_available = torch.cuda.is_available()
+    dev = torch.device(device) if device is not None else torch.device("cuda" if cuda_available else "cpu")
+
+    cpu_count = os.cpu_count() or 1
+    torch_threads = torch.get_num_threads()
+    num_workers = getattr(train_loader, "num_workers", None) if train_loader is not None else None
+    pin_memory = getattr(train_loader, "pin_memory", None) if train_loader is not None else None
+
+    print("\n=== Training Device & Capability Report ===")
+    if dev.type == "cuda" and cuda_available:
+        idx = dev.index if dev.index is not None else torch.cuda.current_device()
+        props = torch.cuda.get_device_properties(idx)
+        vram_gb = props.total_memory / (1024 ** 3)
+        cudnn_bench = bool(torch.backends.cudnn.benchmark)
+        print(f"Device (both models): {dev} - {props.name} ({vram_gb:.1f} GB VRAM, CC {props.major}.{props.minor})")
+
+        # 2D CNN capability check
+        cnn_notes = ["no AMP (FP32 only)"]
+        if pin_memory is False:
+            cnn_notes.append("pin_memory=False")
+        if num_workers == 0:
+            cnn_notes.append("num_workers=0")
+        if not cudnn_bench:
+            cnn_notes.append("cudnn.benchmark=False")
+        cnn_full = False  # 2d_cnn.py does not use AMP
+        print(f"  - 2D CNN:      {'FULL' if cnn_full else 'PARTIAL'} capability ({', '.join(cnn_notes)})")
+
+        # Multi-Modal capability check
+        mm_notes = []
+        if not multi_modal_use_amp:
+            mm_notes.append("AMP disabled")
+        if pin_memory is False:
+            mm_notes.append("pin_memory=False")
+        if num_workers == 0:
+            mm_notes.append("num_workers=0")
+        if not cudnn_bench:
+            mm_notes.append("cudnn.benchmark=False")
+        mm_full = len(mm_notes) == 0
+        mm_detail = "AMP enabled, optimal settings" if mm_full else ", ".join(mm_notes)
+        print(f"  - Multi-Modal: {'FULL' if mm_full else 'PARTIAL'} capability ({mm_detail})")
+    else:
+        reason = "CUDA available but CPU selected" if cuda_available else "CUDA unavailable"
+        print(f"Device (both models): {dev} ({reason}) | PyTorch threads: {torch_threads}/{cpu_count}")
+        cpu_notes = []
+        if cuda_available:
+            cpu_notes.append("GPU unused")
+        if torch_threads < cpu_count:
+            cpu_notes.append(f"using {torch_threads}/{cpu_count} CPU threads")
+        if num_workers == 0:
+            cpu_notes.append("num_workers=0")
+        full_cpu = (not cuda_available) and (torch_threads >= cpu_count) and (num_workers != 0)
+        detail = "all CPU cores & workers active" if full_cpu else ", ".join(cpu_notes)
+        print(f"  - 2D CNN:      {'FULL' if full_cpu else 'PARTIAL'} CPU capability ({detail})")
+        print(f"  - Multi-Modal: {'FULL' if full_cpu else 'PARTIAL'} CPU capability ({detail})")
+    print("===========================================\n")
+
+    return {
+        "device": str(dev),
+        "cuda_available": cuda_available,
+        "torch_threads": torch_threads,
+        "cpu_count": cpu_count,
+        "num_workers": num_workers,
+        "pin_memory": pin_memory,
+    }
 
 def two_dimensional_cnn(
     train_loader,
@@ -56,7 +133,7 @@ def two_dimensional_cnn(
 
     if load_two_dimensional_cnn_model == True:
         cnn_bundle = cnn_2d.load_model(
-            checkpoint_path=r"artifacts\models\cnn_2d\best_model.pt",
+            checkpoint_path=Path(model_output_dir) / "best_model.pt",
             device=None,  # "cuda", "cpu", or None for auto-detect
         )
 
@@ -69,7 +146,7 @@ def two_dimensional_cnn(
 
     if two_dimensional_cnn_predict_samples == True:
         if test_df is not None and not test_df.empty:
-            sample_indices = list(range(min(5, len(test_df))))
+            sample_indices = list(range(min(15, len(test_df))))
             cnn_preds = cnn_2d.predict_from_dataframe(
                 df=test_df,
                 checkpoint_or_bundle=cnn_bundle,
@@ -117,7 +194,7 @@ def multi_modal_a(
 
     if load_multi_modal_model == True:
         mm_bundle = multi_modal.load_model(
-            checkpoint_path=r"artifacts\models\multi_modal\best_model.pt",
+            checkpoint_path=Path(model_output_dir) / "best_model.pt",
             device=None, # "cuda", "cpu", or None for auto-detect
         )
 
@@ -130,7 +207,7 @@ def multi_modal_a(
 
     if multi_modal_predict_samples == True:
         if test_df is not None and not test_df.empty:
-            sample_indices = list(range(min(5, len(test_df))))
+            sample_indices = list(range(min(15, len(test_df))))
             mm_preds = multi_modal.predict_from_dataframe(
                 df=test_df,
                 checkpoint_or_bundle=mm_bundle,
@@ -169,6 +246,7 @@ def main(
 ):
     df, label_map = None, None
     test_df = None
+    model_dataset_name = dataset_name
     if compute == True or save_data == True :
         df, label_map = vsfe.load_wav_files(data_dir + dataset_name)
         df = vsfe.compute_cqt_batch(df)
@@ -226,6 +304,8 @@ def main(
         test_loader = dataset_cache["test_loader"]
         metadata = dataset_cache["metadata"]
 
+    report_training_device_capabilities(train_loader=train_loader)
+
     two_dimensional_cnn(
         train_loader,
         val_loader,
@@ -236,6 +316,7 @@ def main(
         two_dimensional_cnn_evaluate_model=multi_modal_evaluate_model,
         two_dimensional_cnn_predict_samples=multi_modal_predict_samples,
         save_two_dimensional_modal_weights=save_multi_modal_weights,
+        model_output_dir=Path("artifacts") / "models" / model_dataset_name / "cnn_2d",
         test_df=test_df,
         label_level=two_dimensional_cnn_model_label_level,
         selected_classes=two_dimensional_cnn_model_selected_classes,
@@ -251,6 +332,7 @@ def main(
         multi_modal_evaluate_model =two_dimensional_cnn_evaluate_model,
         multi_modal_predict_samples =two_dimensional_cnn_predict_samples,
         save_multi_modal_weights =save_two_dimensional_modal_weights,
+        model_output_dir=Path("artifacts") / "models" / model_dataset_name / "multi_modal",
         test_df=test_df,
         label_level=multi_modal_label_level,
         selected_classes=multi_modal_selected_classes,
@@ -269,12 +351,12 @@ if __name__ == "__main__":
 
     main(
     load_df = False,
-    compute = False,
+    compute = True,
     img_feats_to_handle = "all",
-    save_data = False,
-    generate_dataset = False,
-    save_generated_dataset= False,
-    load_generated_dataset= True,
+    save_data = True,
+    generate_dataset = True,
+    save_generated_dataset= True,
+    load_generated_dataset= False,
     multi_modal_train_model = True,
     load_multi_modal_cnn_model = False,
     multi_modal_evaluate_model = True,
@@ -285,7 +367,7 @@ if __name__ == "__main__":
     two_dimensional_cnn_evaluate_model = True,
     two_dimensional_cnn_predict_samples = True,
     save_two_dimensional_modal_weights = True,
-    dataset_name = "a.b.c",
+    dataset_name = "c",
     dataset_name_b = "a.b.c_19-44-03_datasets.pkl",
     data_dir = r"D:/",
     two_dimensional_cnn_model_label_level = "class",  # "class", "subclass", or "target"

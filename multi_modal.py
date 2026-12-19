@@ -24,6 +24,7 @@ import librosa
 import numpy as np
 import pandas as pd
 import torch
+import random
 import torch.nn as nn
 import torch.nn.functional as F
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -50,12 +51,12 @@ class MultiModalConfig:
     zrc_channels: tuple[int, ...] = (32, 64, 128)
     waveform_channels: tuple[int, ...] = (32, 64, 128)
     scalar_hidden_dim: int = 64
-    dropout: float = 0.35
+    dropout: float = 0.30
     modality_dropout: float = 0.10
     batch_size: int = 32
     epochs: int = 500
     learning_rate: float = 1e-3
-    weight_decay: float = 1e-4
+    weight_decay: float = 3e-4
     label_smoothing: float = 0.05
     use_class_weights: bool = True
     class_weight_power: float = 0.5
@@ -66,7 +67,7 @@ class MultiModalConfig:
     num_freq_masks: int = 2
     num_time_masks: int = 2
     use_amp: bool = True
-    early_stopping_patience: int = 8
+    early_stopping_patience: int = 50
     confidence_threshold: float = 0.70
     sample_rate: int = 48000
     duration_sec: float = 6.0
@@ -1090,10 +1091,12 @@ def train_model(
             lr=float(cfg.learning_rate),
             weight_decay=float(cfg.weight_decay),
         )
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer,
-            T_max=max(1, int(cfg.epochs)),
-            eta_min=float(cfg.learning_rate) * 0.01,
+            mode="min",
+            factor=0.5,
+            patience=8,
+            min_lr=1e-6,
         )
 
         amp_enabled = bool(cfg.use_amp and dev.type == "cuda")
@@ -1157,7 +1160,6 @@ def train_model(
                 correct += int((logits.detach().argmax(dim=1) == yb_dev).sum().item())
                 total += batch_n
 
-            scheduler.step()
             train_loss = running_loss / max(1, total)
             train_acc = correct / max(1, total)
 
@@ -1165,6 +1167,7 @@ def train_model(
                 model, monitor_loader, dev, use_amp=amp_enabled, return_attention=False
             )
             val_loss = float(eval_criterion(val_logits, val_labels).item())
+            scheduler.step(val_loss)
             val_preds = val_logits.argmax(dim=1).numpy()
             val_true = val_labels.numpy()
             val_acc = float(accuracy_score(val_true, val_preds))
@@ -1409,6 +1412,14 @@ def evaluate_model(
     idx_to_label: dict[int, str] = bundle["idx_to_label"]
     temperature: float = bundle["temperature"]
 
+    if cfg.selected_classes is not None and hasattr(test_loader.dataset, "metadata"):
+        _, old_label_to_idx, _ = dataset_buider.get_label_mapping(
+            test_loader.dataset.metadata, cfg.label_level
+        )
+        test_loader = _filter_dataloader_by_classes(
+            test_loader, old_label_to_idx, target_classes, shuffle=False
+        )
+
     out_dir = Path(output_dir) if output_dir is not None else Path(bundle["checkpoint_path"]).parent
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1480,12 +1491,14 @@ def evaluate_model(
     manifest_df = pd.DataFrame(index=range(len(y_true)))
     mis_rows: list[dict] = []
     for idx in np.where(~correct_mask)[0]:
+        true_idx = int(y_true[idx])
+        pred_idx = int(y_pred[idx])
         row_info = {
             "test_index": int(idx),
-            "true_label": idx_to_label[int(y_true[idx])],
-            "predicted_label": idx_to_label[int(y_pred[idx])],
+            "true_label": idx_to_label.get(true_idx, f"unknown_{true_idx}"),
+            "predicted_label": idx_to_label.get(pred_idx, f"unknown_{pred_idx}"),
             "confidence": float(confidences[idx]),
-            "true_label_prob": float(probs[idx, int(y_true[idx])]),
+            "true_label_prob": float(probs[idx, true_idx]) if 0 <= true_idx < probs.shape[1] else 0.0,
         }
         for col in ("path", "class_name", "subclass_name"):
             if col in manifest_df.columns and idx < len(manifest_df):

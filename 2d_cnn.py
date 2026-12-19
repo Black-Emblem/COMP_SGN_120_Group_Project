@@ -47,20 +47,23 @@ class CNN2DConfig:
     label_level: str = "target"
     use_deltas: bool = True
     channels: tuple[int, ...] = (32, 64, 128, 256)
-    dropout: float = 0.35
+    dropout: float = 0.30
     batch_size: int = 32
     epochs: int = 500
     learning_rate: float = 0.001
-    weight_decay: float = 0.0001
+    weight_decay: float = 0.0003
     label_smoothing: float = 0.05
-    mixup_alpha: float = 0.3
+    mixup_alpha: float = 0.2
     use_class_weights: bool = True
+    class_weight_power: float = 0.5
     use_spec_augment: bool = True
     freq_mask_param: int = 8
     time_mask_param: int = 40
     num_freq_masks: int = 2
     num_time_masks: int = 2
-    early_stopping_patience: int = 15
+    early_stopping_patience: int = 50
+    early_stopping_metric: str = "val_loss"
+    use_amp: bool = True
     confidence_threshold: float = 0.70
     sample_rate: int = 48000
     duration_sec: float = 6.0
@@ -210,28 +213,32 @@ def apply_spec_augment(
     for i in range(batch_size):
         if max_f > 0 and num_freq_masks > 0:
             for _ in range(num_freq_masks):
-                f = int(torch.randint(0, max_f + 1, (1,)).item())
+                f = random.randint(0, max_f)
                 if f > 0:
-                    f0 = int(torch.randint(0, n_freq - f + 1, (1,)).item())
+                    f0 = random.randint(0, n_freq - f)
                     out[i, :, f0 : f0 + f, :] = 0.0
 
         if max_t > 0 and num_time_masks > 0:
             for _ in range(num_time_masks):
-                t = int(torch.randint(0, max_t + 1, (1,)).item())
+                t = random.randint(0, max_t)
                 if t > 0:
-                    t0 = int(torch.randint(0, n_time - t + 1, (1,)).item())
+                    t0 = random.randint(0, n_time - t)
                     out[i, :, :, t0 : t0 + t] = 0.0
 
     return out
 
 
-def compute_class_weights(labels: np.ndarray, num_classes: int) -> torch.Tensor:
+def compute_class_weights(
+    labels: np.ndarray,
+    num_classes: int,
+    power: float = 1.0,
+) -> torch.Tensor:
     counts = np.bincount(labels.astype(np.int64), minlength=num_classes).astype(np.float64)
     total = float(counts.sum())
     weights = np.ones(num_classes, dtype=np.float64)
     present = counts > 0
     if present.any():
-        weights[present] = total / (float(present.sum()) * counts[present])
+        weights[present] = (total / (float(present.sum()) * counts[present])) ** float(power)
         weights[present] /= weights[present].mean()
     return torch.tensor(weights, dtype=torch.float32)
 
@@ -498,8 +505,17 @@ def train_model(
         }
         model = AudioCNN2D(**model_kwargs).to(dev)
 
+        if cfg.early_stopping_metric not in ("val_loss", "val_macro_f1"):
+            raise ValueError(
+                f"early_stopping_metric must be 'val_loss' or 'val_macro_f1', got '{cfg.early_stopping_metric}'."
+            )
+
         class_weights = (
-            compute_class_weights(train_loader.dataset.labels, num_classes).to(dev)
+            compute_class_weights(
+                train_loader.dataset.labels,
+                num_classes,
+                power=cfg.class_weight_power,
+            ).to(dev)
             if cfg.use_class_weights
             else None
         )
@@ -516,11 +532,13 @@ def train_model(
         )
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer,
-            mode="max",
+            mode="min" if cfg.early_stopping_metric == "val_loss" else "max",
             factor=0.5,
-            patience=4,
+            patience=8,
             min_lr=1e-6,
         )
+        amp_enabled = bool(cfg.use_amp and dev.type == "cuda")
+        scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
 
         monitor_loader = val_loader
         if monitor_loader is None:
@@ -571,18 +589,21 @@ def train_model(
                     )
 
                 optimizer.zero_grad(set_to_none=True)
-                if cfg.mixup_alpha > 0.0 and xb.size(0) > 1:
-                    lam = float(np.random.beta(cfg.mixup_alpha, cfg.mixup_alpha))
-                    perm = torch.randperm(xb.size(0), device=dev)
-                    mixed_xb = lam * xb + (1.0 - lam) * xb[perm]
-                    logits = model(mixed_xb)
-                    loss = lam * train_criterion(logits, yb) + (1.0 - lam) * train_criterion(logits, yb[perm])
-                else:
-                    logits = model(xb)
-                    loss = train_criterion(logits, yb)
-                loss.backward()
+                with torch.amp.autocast("cuda", enabled=amp_enabled):
+                    if cfg.mixup_alpha > 0.0 and xb.size(0) > 1:
+                        lam = float(np.random.beta(cfg.mixup_alpha, cfg.mixup_alpha))
+                        perm = torch.randperm(xb.size(0), device=dev)
+                        mixed_xb = lam * xb + (1.0 - lam) * xb[perm]
+                        logits = model(mixed_xb)
+                        loss = lam * train_criterion(logits, yb) + (1.0 - lam) * train_criterion(logits, yb[perm])
+                    else:
+                        logits = model(xb)
+                        loss = train_criterion(logits, yb)
+                scaler.scale(loss).backward()
+                scaler.unscale_(optimizer)
                 torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=5.0)
-                optimizer.step()
+                scaler.step(optimizer)
+                scaler.update()
 
                 batch_n = yb.size(0)
                 running_loss += float(loss.item()) * batch_n
@@ -598,7 +619,7 @@ def train_model(
             val_true = val_labels.numpy()
             val_acc = float(accuracy_score(val_true, val_preds))
             val_macro_f1 = float(f1_score(val_true, val_preds, average="macro", zero_division=0))
-            scheduler.step(val_macro_f1)
+            scheduler.step(val_loss if cfg.early_stopping_metric == "val_loss" else val_macro_f1)
             lr_now = float(optimizer.param_groups[0]["lr"])
 
             history.append(
@@ -618,11 +639,18 @@ def train_model(
                 f"val_loss={val_loss:.4f} val_acc={val_acc:.4f} val_macro_f1={val_macro_f1:.4f}"
             )
 
-            improved = (
-                val_macro_f1 > best_val_macro_f1 + 1e-6
-                or (abs(val_macro_f1 - best_val_macro_f1) <= 1e-6 and val_loss < best_val_loss - 1e-6)
-                or best_state_dict is None
-            )
+            if cfg.early_stopping_metric == "val_loss":
+                improved = (
+                    val_loss < best_val_loss - 1e-6
+                    or (abs(val_loss - best_val_loss) <= 1e-6 and val_macro_f1 > best_val_macro_f1 + 1e-6)
+                    or best_state_dict is None
+                )
+            else:
+                improved = (
+                    val_macro_f1 > best_val_macro_f1 + 1e-6
+                    or (abs(val_macro_f1 - best_val_macro_f1) <= 1e-6 and val_loss < best_val_loss - 1e-6)
+                    or best_state_dict is None
+                )
             if improved:
                 best_val_macro_f1 = val_macro_f1
                 best_val_loss = val_loss
@@ -803,6 +831,14 @@ def evaluate_model(
     idx_to_label: dict[int, str] = bundle["idx_to_label"]
     temperature: float = float(bundle["temperature"])
 
+    if cfg.selected_classes is not None and hasattr(test_loader.dataset, "metadata"):
+        _, old_label_to_idx, _ = dataset_buider.get_label_mapping(
+            test_loader.dataset.metadata, label_level
+        )
+        test_loader = _filter_dataloader_by_classes(
+            test_loader, old_label_to_idx, target_classes, shuffle=False
+        )
+
     logits, labels = _collect_logits(bundle["model"], test_loader, dev, use_deltas=cfg.use_deltas, feature=cfg.feature)
 
     if len(labels) == 0:
@@ -882,12 +918,14 @@ def evaluate_model(
         manifest_df = None
         error_rows: list[dict] = []
         for idx in np.flatnonzero(~correct_mask):
+            true_idx = int(y_true[idx])
+            pred_idx = int(y_pred[idx])
             row_info: dict = {
                 "sample_index": int(idx),
-                "true_label": idx_to_label[int(y_true[idx])],
-                "predicted_label": idx_to_label[int(y_pred[idx])],
+                "true_label": idx_to_label.get(true_idx, f"unknown_{true_idx}"),
+                "predicted_label": idx_to_label.get(pred_idx, f"unknown_{pred_idx}"),
                 "confidence": float(confidences[idx]),
-                "true_label_prob": float(probs[idx, int(y_true[idx])]),
+                "true_label_prob": float(probs[idx, true_idx]) if 0 <= true_idx < probs.shape[1] else 0.0,
             }
             if manifest_df is not None and idx < len(manifest_df):
                 mrow = manifest_df.iloc[int(idx)]

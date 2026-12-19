@@ -98,7 +98,6 @@ def analyse_df_and_label_map(
             class_counts = df["class_name"].value_counts().to_dict()
         elif "target_label" in df.columns:
             class_counts = df["target_label"].value_counts().to_dict()
-
         if "subclass_name" in df.columns:
             subclass_counts = df["subclass_name"].value_counts().to_dict()
 
