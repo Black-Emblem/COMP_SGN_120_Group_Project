@@ -49,7 +49,7 @@ class CNN2DConfig:
     channels: tuple[int, ...] = (32, 64, 128, 256)
     dropout: float = 0.35
     batch_size: int = 32
-    epochs: int = 100
+    epochs: int = 500
     learning_rate: float = 1e-3
     weight_decay: float = 1e-4
     label_smoothing: float = 0.05
