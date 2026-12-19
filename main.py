@@ -1,33 +1,12 @@
-import gc
 import importlib
-import json
-
 from soupsieve.css_types import Null
+from pathlib import Path
+from typing import Any, Mapping
+import pandas as pd
 
+import vehicle_sound_feature_extraction as vsfe
 import dataset_buider
 import multi_modal
-from pathlib import Path
-from typing import Any, Mapping, Sequence
-import numpy as np
-import pandas as pd
-import vehicle_sound_feature_extraction as vsfe
-
-cnn_2d = importlib.import_module("2d_cnn")
-
-DEFAULT_DATASET_FEATURES: tuple[str, ...] = (
-    "log_mel",
-    "mfcc",
-    "cqt",
-    "zrc",
-    "log_mel_img",
-    "mfcc_img",
-    "cqt_img",
-    "zrc_img",
-    "waveform",
-    "fourier_peak_freq",
-    "fourier_centroid",
-    "fourier_rolloff",
-)
 
 
 def _print_predictions(predictions: dict | list[dict]) -> None:
@@ -51,6 +30,16 @@ def two_dimensional_cnn(
     dataset_output_dir: str | Path = r"artifacts\datasets\b1_train_ice_bus_80_10_10",
     model_output_dir: str | Path = r"artifacts\models\b1_2d_cnn_log_mel"
     ):
+
+    train_loader, val_loader, test_loader, metadata = dataset_buider.get_dataloaders(
+        dataset_dir=dataset_output_dir,
+        features="log_mel",
+        label_level="subclass",
+        batch_size=32,
+        standardize=True,
+        add_channel_dim=True,
+    )
+
     cnn_2d = importlib.import_module("2d_cnn")
 
     cnn_cfg = cnn_2d.CNN2DConfig(
@@ -60,7 +49,6 @@ def two_dimensional_cnn(
         batch_size=32,
     )
 
-    # Train model
     cnn_bundle = cnn_2d.train_model(
         dataset_dir=dataset_output_dir,
         model_dir=model_output_dir,
@@ -68,7 +56,6 @@ def two_dimensional_cnn(
         overwrite=True,
     )
 
-    # Evaluate model
     cnn_eval = cnn_2d.evaluate_model(
         checkpoint_or_bundle=cnn_bundle,
         dataset_dir=dataset_output_dir,
@@ -87,14 +74,22 @@ def multi_modal(
     model_output_dir: str | Path = r"artifacts\models\multi_modal"
     ):
 
+    train_loader, val_loader, test_loader, metadata = dataset_buider.get_dataloaders(
+        dataset_dir=dataset_output_dir,
+        features=("log_mel", "mfcc", "cqt", "waveform"),
+        label_level="subclass",
+        batch_size=32,
+        standardize=True,
+        add_channel_dim=True,
+    )
+
     mm_cfg = multi_modal.MultiModalConfig(
-        features=("log_mel", "mfcc", "cqt", "waveform"),  # Or None to use all available features
+        features=("log_mel", "mfcc", "cqt", "waveform"),
         label_level="subclass",
         epochs=40,
         batch_size=32,
     )
 
-    # Train model
     mm_bundle = multi_modal.train_model(
         dataset_dir=dataset_output_dir,
         model_dir=r"artifacts\models\multi_modal",
@@ -102,7 +97,6 @@ def multi_modal(
         overwrite=True,
     )
 
-    # Evaluate model
     mm_eval = multi_modal.evaluate_model(
         checkpoint_or_bundle=mm_bundle,
         dataset_dir=dataset_output_dir,
@@ -170,18 +164,36 @@ def main(
         dataset_cache = dataset_buider.load_datasets(dataset_name)
         print (dataset_cache)
 
-    dataset_path = dataset_buider.build_dataset(
-        df=df,
-        output_dir=dataset_output_dir,  # e.g., r"artifacts\datasets\my_dataset"
-        features=[f for f in features_to_build if f in df.columns],
-        label_maps=label_map,
-        label_level="subclass",  # or "class", "target"
-        target_labels=None,  # Set to None to keep all classes, or specify target classes
-        train_ratio=0.8,
-        val_ratio=0.1,
-        seed=42,
-        overwrite=True,  # Rebuild if the directory already exists
+    features_to_build = (
+        "log_mel",
+        "mfcc",
+        "cqt",
+        "zrc",
+        "log_mel_img",
+        "mfcc_img",
+        "cqt_img",
+        "zrc_img",
+        "waveform",
+        "f_frequencies",
+        "f_magnitude",
+        "f_magnitude_db",
+        "f_peak_frequency_hz",
+        "f_spectral_centroid_hz",
+        "f_spectral_spread_hz",
+        "f_spectral_rolloff_hz",
     )
+    dataset_path = dataset_buider.build_dataset(
+        df = df,
+        output_dir = dataset_output_dir,
+        features = [f for f in features_to_build if f in df.columns],
+        label_maps = label_map,
+        label_level = "subclass",
+        target_labels = None,
+        train_ratio = 0.8,
+        val_ratio = 0.1,
+        overwrite= True,
+    )
+    print("Model_dataset Created and saved at: ", dataset_path)
 
 if __name__ == "__main__":
     """

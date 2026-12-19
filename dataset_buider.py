@@ -975,7 +975,7 @@ def build_dataset(
     target_labels: Sequence[str] | Mapping[str, Sequence[str]] | None = DEFAULT_TARGET_LABELS,
     train_ratio: float = 0.8,
     val_ratio: float = 0.1,
-    seed: int = 42,
+    seed: int = random.randrange(1,1000),
     image_size: tuple[int, int] = vsfe.DEFAULT_IMAGE_SIZE,
     overwrite: bool = False,
 ) -> Path:
