@@ -1,4 +1,5 @@
 import io
+import os
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -198,11 +199,17 @@ def render_feature_image_array(
         return np.asarray(converted, dtype=np.uint8)
 
 
-def load_wav_files(dir_path: Path):
+def load_wav_files(
+    dir_path: Path | str,
+    target_sr: int | None = 48000,
+    duration_sec: float | None = 6.0,
+):
     """
     Recursively scans a directory for WAV audio files, parses class and subclass hierarchies from directory structure, and loads audio waveforms.
 
     :param dir_path: str | Path, path to the root directory containing dataset audio files
+    :param target_sr: int | None, target sample rate in Hz (default 48000). If None, keeps original file sample rate.
+    :param duration_sec: float | None, fixed duration in seconds (default 6.0). Center-crops or center-pads with zeros if specified.
     :return: tuple (df, label_maps):
         - df (pd.DataFrame): DataFrame containing columns 'path', 'waveform', 'sr', 'class_name', 'class_idx', 'subclass_name', 'subclass_idx'
         - label_maps (dict): Dictionary mapping class/subclass names to indices and vice versa
@@ -211,9 +218,12 @@ def load_wav_files(dir_path: Path):
     if not root.exists():
         raise FileNotFoundError(f"Directory not found: {root}")
 
-    wav_files = sorted(
-        p for p in root.rglob("*") if p.is_file() and p.suffix.lower() == ".wav"
-    )
+    wav_files: list[Path] = []
+    for dirpath, _, filenames in os.walk(root):
+        for fname in filenames:
+            if fname.lower().endswith(".wav") and not fname.startswith("._"):
+                wav_files.append(Path(dirpath) / fname)
+    wav_files.sort()
 
     discovered_classes: set[str] = set()
     discovered_subclasses: set[str] = set()
@@ -248,7 +258,20 @@ def load_wav_files(dir_path: Path):
     total_files = len(parsed_entries)
     with tqdm(total=total_files, desc="Loading WAV files", unit="record") as pbar:
         for wav_path, class_name, full_subclass in parsed_entries:
-            waveform, sr = librosa.load(wav_path, sr=None, mono=True)
+            waveform, file_sr = librosa.load(wav_path, sr=target_sr, mono=True)
+            sr = int(target_sr if target_sr is not None else file_sr)
+            waveform = waveform.astype(np.float32)
+            if duration_sec is not None and duration_sec > 0:
+                target_len = max(1, int(round(float(sr) * float(duration_sec))))
+                n = len(waveform)
+                if n < target_len:
+                    pad_total = target_len - n
+                    pad_left = pad_total // 2
+                    pad_right = pad_total - pad_left
+                    waveform = np.pad(waveform, (pad_left, pad_right), mode="constant")
+                elif n > target_len:
+                    start = (n - target_len) // 2
+                    waveform = waveform[start : start + target_len]
             records.append({
                 "path": str(wav_path),
                 "waveform": waveform.astype(np.float32),
@@ -334,11 +357,11 @@ def compute_cqt_spectrogram_specific(waveform: np.ndarray, sr: int = 48000):
     return cqt_db.astype(np.float32)
 
 def compute_cqt_batch(df: pd.DataFrame):
-    sr = 48000
     cqt_list: list[np.ndarray] = []
     total_rows = len(df)
     with tqdm(total=total_rows, desc="Computing CQT", unit="record") as pbar:
         for _, row in df.iterrows():
+            sr = int(row["sr"]) if "sr" in df.columns and pd.notna(row["sr"]) else 48000
             cqt_complex = librosa.cqt(
                 y = row.waveform,
                 sr = sr,
@@ -450,7 +473,6 @@ def stft_mag_batch(df: pd.DataFrame):
 
 def log_mel_batch(df: pd.DataFrame):
     sr = 48000
-
     log_mel_list: list[np.ndarray] = []
     total_rows = len(df)
     with tqdm(total=total_rows, desc="Computing Log-mel", unit="record") as pbar:
@@ -466,7 +488,7 @@ def log_mel_batch(df: pd.DataFrame):
     return out_df
 
 
-def stft_mag_spectrogram(waveform, sr=48000, n_fft=4096, hop_length=512):
+def stft_mag_spectrogram(waveform, n_fft=4096, hop_length=512):
     """
     computes the Short time fourier transform
 
@@ -528,23 +550,14 @@ def zrc(waveform: np.ndarray):
     """
     return librosa.feature.zero_crossing_rate(y=waveform).astype(np.float32)
 
-def fourier_frequency_analysis(waveform: np.ndarray, sr: int = 48000, n_fft: int | None = None) -> dict:
+def fourier_frequency_analysis(waveform: np.ndarray, sr: int = 48000, n_fft: int = 4096) -> dict:
     """
-    Performs Fourier frequency analysis on a single audio waveform using 1D Fast Fourier Transform (FFT).
+    Computes 1D Fourier frequency analysis for a single waveform.
 
-    Computes:
-    - frequencies (Hz) for the positive half-spectrum
-    - magnitude_spectrum (linear amplitude)
-    - magnitude_db (logarithmic amplitude in dB)
-    - peak_freq (frequency in Hz with maximum magnitude)
-    - mean_freq / spectral_centroid (energy-weighted center frequency)
-    - spectral_spread (standard deviation around spectral centroid)
-    - spectral_rolloff (frequency below which 85% of spectral energy lies)
-
-    :param waveform: np.ndarray, 1D audio sample array
-    :param sr: int, sample rate in Hz (default: 48000)
-    :param n_fft: int | None, number of FFT points. If None, uses len(waveform).
-    :return: dict containing frequency analysis results and summary metrics
+    :param waveform: np.ndarray, 1D audio waveform
+    :param sr: int, sampling rate in Hz
+    :param n_fft: int, FFT length
+    :return: dict containing frequency analysis metrics and arrays
     """
     y = np.asarray(waveform, dtype=np.float32)
     N = len(y)
@@ -559,32 +572,24 @@ def fourier_frequency_analysis(waveform: np.ndarray, sr: int = 48000, n_fft: int
             "spectral_rolloff_hz": 0.0,
         }
 
-    fft_size = n_fft if n_fft is not None else N
-    # Compute 1D Fourier Transform (real-valued FFT)
+    fft_size = n_fft
     fft_vals = np.fft.rfft(y, n=fft_size)
     freqs = np.fft.rfftfreq(fft_size, d=1.0 / sr).astype(np.float32)
-
-    # Magnitude spectrum normalized by number of points
     mag = (np.abs(fft_vals) * 2.0 / N).astype(np.float32)
+
     if len(mag) > 0:
-        mag[0] /= 2.0  # DC component is not doubled
+        mag[0] /= 2.0
         if fft_size % 2 == 0 and len(mag) == (fft_size // 2 + 1):
-            mag[-1] /= 2.0  # Nyquist component if present
+            mag[-1] /= 2.0
+    mag_db = (20.0 * np.log10(mag + 1e-10)).astype(np.float32)
 
-    # dB scale relative to max or small epsilon
-    mag_db = 20.0 * np.log10(mag + 1e-10)
-
-    # Peak frequency
     peak_idx = int(np.argmax(mag)) if len(mag) > 0 else 0
     peak_freq = float(freqs[peak_idx]) if len(freqs) > 0 else 0.0
 
-    # Spectral centroid (weighted mean frequency)
     mag_sum = float(np.sum(mag))
     if mag_sum > 1e-10:
         centroid = float(np.sum(freqs * mag) / mag_sum)
-        # Spectral spread
         spread = float(np.sqrt(np.sum(((freqs - centroid) ** 2) * mag) / mag_sum))
-        # Spectral rolloff (85% energy cutoff)
         cum_mag = np.cumsum(mag)
         rolloff_idx = int(np.searchsorted(cum_mag, 0.85 * mag_sum))
         rolloff_idx = min(rolloff_idx, len(freqs) - 1)
@@ -597,56 +602,47 @@ def fourier_frequency_analysis(waveform: np.ndarray, sr: int = 48000, n_fft: int
     return {
         "frequencies": freqs,
         "magnitude": mag,
-        "magnitude_db": mag_db.astype(np.float32),
+        "magnitude_db": mag_db,
         "peak_frequency_hz": peak_freq,
         "spectral_centroid_hz": centroid,
         "spectral_spread_hz": spread,
         "spectral_rolloff_hz": rolloff,
     }
 
-def analyze_frequency_content_fourier(df: pd.DataFrame, n_fft: int | None = None) -> pd.DataFrame:
-    """
-    Analyzes the frequency content of each entry in the DataFrame using Fourier Transform.
+def fourier_frequency_analysis_batch(df: pd.DataFrame):
+    sr = 48000
+    n_fft = 4096
 
-    Iterates through each row in the DataFrame, computes the Fourier frequency spectrum and key
-    spectral metrics (peak frequency, spectral centroid, spectral spread, spectral rolloff) from
-    the waveform and sample rate, and adds them to a copy of the DataFrame.
-
-    Added columns:
-    - 'fourier_analysis': dict containing frequencies, magnitude, magnitude_db, and summary metrics
-    - 'fourier_peak_freq': peak frequency in Hz
-    - 'fourier_centroid': spectral centroid (weighted mean frequency) in Hz
-    - 'fourier_rolloff': 85% spectral rolloff frequency in Hz
-
-    :param df: pd.DataFrame, dataset DataFrame containing 'waveform' and optional 'sr' column
-    :param n_fft: int | None, optional fixed FFT window size (defaults to waveform length per entry)
-    :return: pd.DataFrame, copy of df with Fourier analysis results added
-    """
+    frequencies_list: list[np.ndarray] = []
+    magnitude_list: list[np.ndarray] = []
+    magnitude_db_list: list[np.ndarray] = []
+    peak_frequency_hz_list: list[float] = []
+    spectral_centroid_hz_list: list[float] = []
+    spectral_spread_hz_list: list[float] = []
+    spectral_rolloff_hz_list: list[float] = []
     total_rows = len(df)
-    analysis_list = []
-    peak_freqs = []
-    centroids = []
-    rolloffs = []
 
-    with tqdm(total=total_rows, desc="Analyzing frequency content (Fourier)", unit="record") as pbar:
-        for row in df.itertuples():
-            waveform = getattr(row, "waveform")
-            sr = int(getattr(row, "sr", 48000))
-            res = fourier_frequency_analysis(waveform=waveform, sr=sr, n_fft=n_fft)
-
-            analysis_list.append(res)
-            peak_freqs.append(res["peak_frequency_hz"])
-            centroids.append(res["spectral_centroid_hz"])
-            rolloffs.append(res["spectral_rolloff_hz"])
-
+    with tqdm(total=total_rows, desc="Computing Fourier frequency analysis", unit="record") as pbar:
+        for _, row in df.iterrows():
+            res = fourier_frequency_analysis(row.waveform, sr=sr, n_fft=n_fft)
+            frequencies_list.append(res["frequencies"])
+            magnitude_list.append(res["magnitude"])
+            magnitude_db_list.append(res["magnitude_db"])
+            peak_frequency_hz_list.append(res["peak_frequency_hz"])
+            spectral_centroid_hz_list.append(res["spectral_centroid_hz"])
+            spectral_spread_hz_list.append(res["spectral_spread_hz"])
+            spectral_rolloff_hz_list.append(res["spectral_rolloff_hz"])
             pbar.update(1)
             pbar.set_postfix({"remaining": total_rows - pbar.n})
 
     out_df = df.copy()
-    out_df["fourier_analysis"] = analysis_list
-    out_df["fourier_peak_freq"] = peak_freqs
-    out_df["fourier_centroid"] = centroids
-    out_df["fourier_rolloff"] = rolloffs
+    out_df["f_frequencies"] = frequencies_list
+    out_df["f_magnitude"] = magnitude_list
+    out_df["f_magnitude_db"] = magnitude_db_list
+    out_df["f_peak_frequency_hz"] = peak_frequency_hz_list
+    out_df["f_spectral_centroid_hz"] = spectral_centroid_hz_list
+    out_df["f_spectral_spread_hz"] = spectral_spread_hz_list
+    out_df["f_spectral_rolloff_hz"] = spectral_rolloff_hz_list
     return out_df
 
 def plot_fourier_spectrum(analysis_result: dict, title: str = "Fourier Frequency Spectrum", max_freq: float | None = None):
