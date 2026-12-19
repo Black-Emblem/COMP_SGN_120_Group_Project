@@ -2,9 +2,8 @@
 2D Convolutional Neural Network (CNN) pipeline for vehicle sound classification.
 
 Provides a configurable 4-block 2D CNN (``AudioCNN2D``), imbalance-aware training
-with pure-PyTorch SpecAugment and early stopping, post-hoc validation temperature
-scaling for calibrated confidence, self-contained checkpoint persistence, test-set
-evaluation with plots/reports, and calibrated inference on raw ``.wav`` files or
+with pure-PyTorch SpecAugment and early stopping, self-contained checkpoint persistence,
+test-set evaluation with metrics/plots, and inference on raw ``.wav`` files or
 DataFrame rows.
 """
 
@@ -139,17 +138,6 @@ def resolve_device(device: str | torch.device | None = None) -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def describe_device(device: torch.device) -> str:
-    if device.type == "cuda" and torch.cuda.is_available():
-        idx = device.index if device.index is not None else torch.cuda.current_device()
-        return f"{device} ({torch.cuda.get_device_name(idx)})"
-    if device.type == "cpu":
-        if torch.cuda.is_available():
-            return f"{device} (CUDA available, but CPU selected)"
-        return f"{device} (CUDA unavailable)"
-    return str(device)
-
-
 def set_seed(seed: int = 42) -> None:
     random.seed(seed)
     np.random.seed(seed)
@@ -214,65 +202,6 @@ def compute_class_weights(labels: np.ndarray, num_classes: int) -> torch.Tensor:
         weights[present] = total / (float(present.sum()) * counts[present])
         weights[present] /= weights[present].mean()
     return torch.tensor(weights, dtype=torch.float32)
-
-
-def compute_ece(probs: np.ndarray, labels: np.ndarray, n_bins: int = 15) -> float:
-    """Computes Expected Calibration Error (ECE) over equally spaced confidence bins."""
-    if len(labels) == 0:
-        return 0.0
-    confidences = probs.max(axis=1)
-    predictions = probs.argmax(axis=1)
-    accuracies = (predictions == labels).astype(np.float64)
-
-    bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
-    ece = 0.0
-    n = float(len(labels))
-    for i in range(n_bins):
-        lo, hi = bin_edges[i], bin_edges[i + 1]
-        if i == 0:
-            mask = (confidences >= lo) & (confidences <= hi)
-        else:
-            mask = (confidences > lo) & (confidences <= hi)
-        count = int(mask.sum())
-        if count > 0:
-            bin_acc = float(accuracies[mask].mean())
-            bin_conf = float(confidences[mask].mean())
-            ece += (count / n) * abs(bin_acc - bin_conf)
-    return float(ece)
-
-
-def fit_temperature(
-    logits: torch.Tensor,
-    labels: torch.Tensor,
-    max_iter: int = 50,
-) -> float:
-    """Fits a positive scalar temperature ``T`` on validation logits via L-BFGS."""
-    if logits.numel() == 0 or labels.numel() == 0:
-        return 1.0
-
-    logits_f = logits.detach().float()
-    labels_l = labels.detach().long()
-    base_nll = float(F.cross_entropy(logits_f, labels_l).item())
-
-    log_temp = nn.Parameter(torch.zeros(1, device=logits_f.device, dtype=torch.float32))
-    optimizer = torch.optim.LBFGS([log_temp], lr=0.1, max_iter=max_iter, line_search_fn="strong_wolfe")
-
-    def closure() -> torch.Tensor:
-        optimizer.zero_grad()
-        temp = torch.exp(log_temp).clamp(0.05, 20.0)
-        loss = F.cross_entropy(logits_f / temp, labels_l)
-        loss.backward()
-        return loss
-
-    try:
-        optimizer.step(closure)
-        temp_val = float(torch.exp(log_temp).clamp(0.05, 20.0).item())
-        calibrated_nll = float(F.cross_entropy(logits_f / temp_val, labels_l).item())
-        if not np.isfinite(temp_val) or not np.isfinite(calibrated_nll) or calibrated_nll > base_nll + 1e-6:
-            return 1.0
-        return temp_val
-    except RuntimeError:
-        return 1.0
 
 
 @torch.no_grad()
@@ -503,7 +432,7 @@ def train_model(
         epochs_no_improve = 0
 
         print(
-            f"Training AudioCNN2D on {describe_device(dev)} | "
+            f"Training AudioCNN2D on {dev} | "
             f"feature='{cfg.feature}' (shape={tuple(feature_shape)}, in_channels={in_channels}, use_deltas={cfg.use_deltas}) | "
             f"classes={num_classes} ({target_classes}) | "
             f"samples: train={len(train_loader.dataset)}, "
@@ -596,30 +525,17 @@ def train_model(
 
         last_state_dict = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
 
-        # Restore best weights and calibrate temperature on the validation split
+        # Restore best weights
         assert best_state_dict is not None
         model.load_state_dict(best_state_dict)
         model.to(dev)
         model.eval()
 
-        if val_loader is not None:
-            val_logits, val_labels = _collect_logits(model, val_loader, dev, use_deltas=cfg.use_deltas)
-            probs_before = F.softmax(val_logits, dim=1).numpy()
-            val_ece_before = compute_ece(probs_before, val_labels.numpy())
-            temperature = fit_temperature(val_logits, val_labels)
-            probs_after = F.softmax(val_logits / temperature, dim=1).numpy()
-            val_ece_after = compute_ece(probs_after, val_labels.numpy())
-        else:
-            temperature = 1.0
-            val_ece_before = 0.0
-            val_ece_after = 0.0
-
+        temperature = 1.0
         metrics_summary = {
             "best_epoch": int(best_epoch),
             "best_val_macro_f1": float(best_val_macro_f1),
             "best_val_loss": float(best_val_loss),
-            "val_ece_before": float(val_ece_before),
-            "val_ece_after": float(val_ece_after),
         }
 
         base_payload = {
@@ -659,8 +575,7 @@ def train_model(
 
         print(
             f"Saved best model to '{best_ckpt_path}' "
-            f"(best_epoch={best_epoch}, val_macro_f1={best_val_macro_f1:.4f}, "
-            f"temperature={temperature:.3f}, val_ece={val_ece_before:.4f}->{val_ece_after:.4f})."
+            f"(best_epoch={best_epoch}, val_macro_f1={best_val_macro_f1:.4f})."
         )
     finally:
         train_loader.dataset.close()
@@ -781,8 +696,7 @@ def evaluate_model(
     if len(labels) == 0:
         raise ValueError(f"Test split in '{ds_path}' is empty.")
 
-    raw_probs = F.softmax(logits, dim=1).numpy()
-    probs = F.softmax(logits / temperature, dim=1).numpy()
+    probs = F.softmax(logits / temperature, dim=1).numpy() if temperature != 1.0 else F.softmax(logits, dim=1).numpy()
     y_true = labels.numpy()
     y_pred = probs.argmax(axis=1)
     confidences = probs.max(axis=1)
@@ -793,8 +707,6 @@ def evaluate_model(
     bal_acc = float(balanced_accuracy_score(y_true, y_pred))
     macro_f1 = float(f1_score(y_true, y_pred, average="macro", zero_division=0))
     weighted_f1 = float(f1_score(y_true, y_pred, average="weighted", zero_division=0))
-    ece_uncal = compute_ece(raw_probs, y_true)
-    ece_cal = compute_ece(probs, y_true)
     mean_conf_correct = float(confidences[correct_mask].mean()) if correct_mask.any() else 0.0
     mean_conf_incorrect = float(confidences[~correct_mask].mean()) if (~correct_mask).any() else 0.0
     low_conf_rate = float((confidences < cfg.confidence_threshold).mean())
@@ -837,8 +749,6 @@ def evaluate_model(
         "balanced_accuracy": bal_acc,
         "macro_f1": macro_f1,
         "weighted_f1": weighted_f1,
-        "ece_uncalibrated": float(ece_uncal),
-        "ece": float(ece_cal),
         "mean_confidence_correct": mean_conf_correct,
         "mean_confidence_incorrect": mean_conf_incorrect,
         "low_confidence_rate": low_conf_rate,
@@ -907,7 +817,6 @@ def evaluate_model(
         f"  Balanced Accuracy : {bal_acc:.4f}\n"
         f"  Macro F1          : {macro_f1:.4f}\n"
         f"  Weighted F1       : {weighted_f1:.4f}\n"
-        f"  ECE (cal/uncal)   : {ece_cal:.4f} / {ece_uncal:.4f}\n"
         f"  Mean Conf (ok/err): {mean_conf_correct:.4f} / {mean_conf_incorrect:.4f}\n"
         f"  Low Conf Rate     : {low_conf_rate:.4f} (< {cfg.confidence_threshold:.2f})\n"
         f"\n{report_text}"
