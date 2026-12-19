@@ -311,16 +311,18 @@ def plot_training_curves(history_df: pd.DataFrame, save_path: str | Path) -> Pat
 
 
 def train_model(
-    dataset_dir: str | Path,
+    train_loader: torch.utils.data.DataLoader,
+    val_loader: torch.utils.data.DataLoader | None,
+    metadata: dict,
     model_dir: str | Path,
     config: CNN2DConfig | None = None,
     device: str | torch.device | None = None,
     overwrite: bool = False,
 ) -> dict:
     """
-    Trains ``AudioCNN2D`` on a locally cached dataset built by ``dataset_buider``,
-    calibrates prediction temperature on the validation split, and saves
-    ``best_model.pt``, ``last_model.pt``, ``training_history.csv``, and
+    Trains ``AudioCNN2D`` using pre-loaded ``train_loader``, ``val_loader``, and
+    ``metadata``, calibrates prediction temperature on the validation split, and
+    saves ``best_model.pt``, ``last_model.pt``, ``training_history.csv``, and
     ``training_curves.png`` under ``model_dir``.
     """
     cfg = copy.deepcopy(config) if config is not None else CNN2DConfig()
@@ -336,17 +338,6 @@ def train_model(
 
     set_seed(cfg.seed)
     dev = resolve_device(device)
-    ds_path = Path(dataset_dir)
-
-    train_loader, val_loader, test_loader, metadata = dataset_buider.get_dataloaders(
-        dataset_dir=ds_path,
-        features=cfg.feature,
-        label_level=cfg.label_level,
-        batch_size=cfg.batch_size,
-        standardize=True,
-        add_channel_dim=True,
-        pin_memory=(dev.type == "cuda"),
-    )
 
     try:
         feature_shape = list(metadata["feature_shapes"][cfg.feature])
@@ -380,9 +371,13 @@ def train_model(
         if num_classes < 2:
             raise ValueError(f"Training requires at least 2 classes, got {num_classes}.")
 
-        with np.load(ds_path / "norm_stats.npz") as stats:
-            norm_mean = stats[f"{cfg.feature}_mean"].astype(np.float32)
-            norm_std = stats[f"{cfg.feature}_std"].astype(np.float32)
+        norm_stats = getattr(train_loader.dataset, "norm_stats", {})
+        if cfg.feature in norm_stats:
+            norm_mean = np.asarray(norm_stats[cfg.feature][0], dtype=np.float32)
+            norm_std = np.asarray(norm_stats[cfg.feature][1], dtype=np.float32)
+        else:
+            norm_mean = np.zeros(1, dtype=np.float32)
+            norm_std = np.ones(1, dtype=np.float32)
 
         model_kwargs = {
             "in_channels": in_channels,
@@ -578,10 +573,7 @@ def train_model(
             f"(best_epoch={best_epoch}, val_macro_f1={best_val_macro_f1:.4f})."
         )
     finally:
-        train_loader.dataset.close()
-        if val_loader is not None:
-            val_loader.dataset.close()
-        test_loader.dataset.close()
+        pass
 
     bundle = load_model(best_ckpt_path, device=dev)
     bundle["history"] = history
@@ -654,15 +646,14 @@ def plot_confusion_matrix(
 
 def evaluate_model(
     checkpoint_or_bundle: str | Path | dict,
-    dataset_dir: str | Path,
+    test_loader: torch.utils.data.DataLoader,
     output_dir: str | Path | None = None,
     device: str | torch.device | None = None,
 ) -> dict:
     """
-    Evaluates a saved 2D CNN checkpoint on the held-out ``test`` split of
-    ``dataset_dir`` using temperature-calibrated probabilities and exports
-    ``test_metrics.json``, ``confusion_matrix.png``, and
-    ``misclassified_samples.csv``.
+    Evaluates a saved 2D CNN checkpoint on ``test_loader`` using
+    temperature-calibrated probabilities and exports ``test_metrics.json``,
+    ``confusion_matrix.png``, and ``misclassified_samples.csv``.
     """
     bundle = _ensure_bundle(checkpoint_or_bundle, device=device)
     dev = bundle["device"]
@@ -673,28 +664,10 @@ def evaluate_model(
     idx_to_label: dict[int, str] = bundle["idx_to_label"]
     temperature: float = float(bundle["temperature"])
 
-    ds_path = Path(dataset_dir)
-    test_ds = dataset_buider.SavedAudioDataset(
-        dataset_dir=ds_path,
-        split="test",
-        features=feature_name,
-        label_level=label_level,
-        standardize=True,
-        add_channel_dim=True,
-    )
-    try:
-        test_loader = torch.utils.data.DataLoader(
-            test_ds,
-            batch_size=cfg.batch_size,
-            shuffle=False,
-            pin_memory=(dev.type == "cuda"),
-        )
-        logits, labels = _collect_logits(bundle["model"], test_loader, dev, use_deltas=cfg.use_deltas)
-    finally:
-        test_ds.close()
+    logits, labels = _collect_logits(bundle["model"], test_loader, dev, use_deltas=cfg.use_deltas)
 
     if len(labels) == 0:
-        raise ValueError(f"Test split in '{ds_path}' is empty.")
+        raise ValueError("Test loader is empty.")
 
     probs = F.softmax(logits / temperature, dim=1).numpy() if temperature != 1.0 else F.softmax(logits, dim=1).numpy()
     y_true = labels.numpy()
@@ -737,7 +710,6 @@ def evaluate_model(
         out_dir = None
 
     metrics = {
-        "dataset_dir": str(ds_path.resolve()),
         "checkpoint_path": bundle.get("checkpoint_path"),
         "feature_name": feature_name,
         "label_level": label_level,

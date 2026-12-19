@@ -902,16 +902,18 @@ def plot_training_curves(history: list[dict], save_path: str | Path) -> Path:
 
 
 def train_model(
-    dataset_dir: str | Path,
+    train_loader: torch.utils.data.DataLoader,
+    val_loader: torch.utils.data.DataLoader | None,
+    metadata: dict,
     model_dir: str | Path,
     config: MultiModalConfig | None = None,
     device: str | torch.device | None = None,
     overwrite: bool = False,
 ) -> dict:
     """
-    Trains ``AudioMultiModalNet`` on a saved multi-feature dataset split,
-    calibrates prediction confidence via validation temperature scaling, and
-    persists self-contained checkpoints + training artifacts.
+    Trains ``AudioMultiModalNet`` using pre-loaded ``train_loader``, ``val_loader``,
+    and ``metadata``, calibrates prediction confidence via validation temperature
+    scaling, and persists self-contained checkpoints + training artifacts.
     """
     cfg = config if config is not None else MultiModalConfig()
     out_dir = Path(model_dir)
@@ -923,15 +925,8 @@ def train_model(
 
     set_seed(cfg.seed)
     dev = resolve_device(device)
-    ds_path = Path(dataset_dir)
 
-    metadata_path = ds_path / "metadata.json"
-    if not metadata_path.is_file():
-        raise FileNotFoundError(f"Dataset metadata not found at '{metadata_path}'.")
-    with open(metadata_path, "r", encoding="utf-8") as f:
-        ds_metadata = json.load(f)
-
-    available_features = list(ds_metadata["features"])
+    available_features = list(metadata["features"])
     if cfg.features is None:
         active_features = tuple(available_features)
     else:
@@ -939,18 +934,8 @@ def train_model(
         missing = [f for f in active_features if f not in available_features]
         if missing:
             raise ValueError(
-                f"Requested feature(s) {missing} not in saved dataset (available: {available_features})."
+                f"Requested feature(s) {missing} not in dataset metadata (available: {available_features})."
             )
-
-    train_loader, val_loader, test_loader, metadata = dataset_buider.get_dataloaders(
-        dataset_dir=ds_path,
-        features=active_features,
-        label_level=cfg.label_level,
-        batch_size=cfg.batch_size,
-        standardize=True,
-        add_channel_dim=True,
-        pin_memory=(dev.type == "cuda"),
-    )
 
     try:
         feature_shapes = {
@@ -981,12 +966,16 @@ def train_model(
         if num_classes < 2:
             raise ValueError(f"Training requires at least 2 classes, got {num_classes}.")
 
+        norm_stats = getattr(train_loader.dataset, "norm_stats", {})
         norm_mean: dict[str, np.ndarray] = {}
         norm_std: dict[str, np.ndarray] = {}
-        with np.load(ds_path / "norm_stats.npz") as stats:
-            for feat in active_features:
-                norm_mean[feat] = stats[f"{feat}_mean"].astype(np.float32)
-                norm_std[feat] = stats[f"{feat}_std"].astype(np.float32)
+        for feat in active_features:
+            if feat in norm_stats:
+                norm_mean[feat] = np.asarray(norm_stats[feat][0], dtype=np.float32)
+                norm_std[feat] = np.asarray(norm_stats[feat][1], dtype=np.float32)
+            else:
+                norm_mean[feat] = np.zeros(1, dtype=np.float32)
+                norm_std[feat] = np.ones(1, dtype=np.float32)
 
         model_kwargs = {
             "modality_groups": modality_groups,
@@ -1217,10 +1206,7 @@ def train_model(
         )
         return load_model(best_ckpt_path, device=dev)
     finally:
-        train_loader.dataset.close()
-        if val_loader is not None:
-            val_loader.dataset.close()
-        test_loader.dataset.close()
+        pass
 
 
 
@@ -1328,12 +1314,12 @@ def plot_modality_importance(
 
 def evaluate_model(
     checkpoint_or_bundle: str | Path | dict,
-    dataset_dir: str | Path,
+    test_loader: torch.utils.data.DataLoader,
     output_dir: str | Path | None = None,
     device: str | torch.device | None = None,
 ) -> dict:
     """
-    Evaluates a trained Multi-Modal Fusion checkpoint on the saved ``test`` split,
+    Evaluates a trained Multi-Modal Fusion checkpoint on ``test_loader``,
     exporting ``test_metrics.json``, ``confusion_matrix.png``,
     ``modality_importance.png``, and ``misclassified_samples.csv``.
     """
@@ -1347,36 +1333,16 @@ def evaluate_model(
     idx_to_label: dict[int, str] = bundle["idx_to_label"]
     temperature: float = bundle["temperature"]
 
-    ds_path = Path(dataset_dir)
     out_dir = Path(output_dir) if output_dir is not None else Path(bundle["checkpoint_path"]).parent
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    test_ds = dataset_buider.SavedAudioDataset(
-        dataset_dir=ds_path,
-        split="test",
-        features=active_features,
-        label_level=bundle["label_level"],
-        standardize=True,
-        add_channel_dim=True,
+    test_logits, test_labels, test_attn = _collect_logits(
+        model,
+        test_loader,
+        dev,
+        use_amp=cfg.use_amp,
+        return_attention=True,
     )
-    test_loader = torch.utils.data.DataLoader(
-        test_ds,
-        batch_size=cfg.batch_size,
-        shuffle=False,
-        num_workers=0,
-        pin_memory=(dev.type == "cuda"),
-    )
-
-    try:
-        test_logits, test_labels, test_attn = _collect_logits(
-            model,
-            test_loader,
-            dev,
-            use_amp=cfg.use_amp,
-            return_attention=True,
-        )
-    finally:
-        test_ds.close()
 
     y_true = test_labels.numpy()
     probs = F.softmax(test_logits / float(temperature), dim=1).numpy()
@@ -1435,8 +1401,7 @@ def evaluate_model(
         overall_mod_importance, out_dir / "modality_importance.png"
     )
 
-    manifest_path = ds_path / "test" / "manifest.csv"
-    manifest_df = pd.read_csv(manifest_path) if manifest_path.exists() else pd.DataFrame(index=range(len(y_true)))
+    manifest_df = pd.DataFrame(index=range(len(y_true)))
     mis_rows: list[dict] = []
     for idx in np.where(~correct_mask)[0]:
         row_info = {
