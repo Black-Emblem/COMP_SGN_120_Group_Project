@@ -152,37 +152,38 @@ def main():
     optimizer = optim.Adam(model.parameters(), lr=0.001)
 
     #here we are doing class weighting, because we have 4 cars for 1 truck
-    criterion = nn.CrossEntropyLoss(weight=torch.tensor([1.0, 4.0]).to(device))
+    criterion = nn.CrossEntropyLoss(weight=torch.tensor([1.0, 14.0]).to(device))
 
     ###             training loop             ###
-    n_epochs = 70  # epochs
+    n_epochs = 45  # epochs
     train_loader, val_loader, test_loader, mean, std = get_loaders(data_path)
 
 
     training_losses = []
-    val_losses = []
+    test_losses = []
     epoches = []
 
     for epoch in range(n_epochs):
 
         ###   evaluation mode   ###
         training_loss = train_one_epoch(model, train_loader, optimizer, criterion)
-        val_loss, _, _ = evaluate(model, val_loader, criterion)
+        test_loss, _, _ = evaluate(model, test_loader, criterion)
 
         #print the losses every 10 epochs
-        if epoch % 10 == 0:
-            print(f"Epoch: {epoch} | Training Loss: {training_loss:.5f} | Validation loss: {val_loss:.5f}")
+        if epoch % 5 == 0:
+            print(f"Epoch: {epoch} | Training Loss: {training_loss:.5f} | Test loss: {test_loss:.5f}")
 
             training_losses.append(training_loss)
-            val_losses.append(val_loss)
+            test_losses.append(test_loss)
             epoches.append(epoch)
 
     _, predictions, targets = evaluate(model, test_loader, criterion)
 
-    plot_loss_figures(training_losses, val_losses, epoches, "Validation loss")
+    plot_loss_figures(training_losses, test_losses, epoches, "Test loss")
 
     classification_report_classes = classification_report(targets, predictions, target_names=["Car", "Truck"])
     print(classification_report_classes)
+
 
 if __name__ == "__main__":
     main()
