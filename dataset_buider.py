@@ -298,7 +298,7 @@ def analyse_df_and_label_map(
     }
 
 
-def split_by_subclass(
+def _split_by_subclass_dfs(
     df: pd.DataFrame,
     train_ratio: float = 0.8,
     val_ratio: float = 0.1,

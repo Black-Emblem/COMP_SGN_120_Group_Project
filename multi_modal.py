@@ -1046,8 +1046,7 @@ def train_model(
             f"modalities={len(modality_names)} ({modality_names}) from {len(active_features)} features | "
             f"classes={num_classes} ({target_classes}) | "
             f"samples: train={len(train_loader.dataset)}, "
-            f"val={len(val_loader.dataset) if val_loader is not None else 0}, "
-            f"test={len(test_loader.dataset)} | "
+            f"val={len(val_loader.dataset) if val_loader is not None else 0} | "
             f"batch_size={cfg.batch_size}, epochs={cfg.epochs}"
         )
 

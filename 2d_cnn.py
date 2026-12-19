@@ -210,11 +210,16 @@ def _collect_logits(
     loader: torch.utils.data.DataLoader,
     device: torch.device,
     use_deltas: bool = False,
+    feature: str | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     model.eval()
     all_logits: list[torch.Tensor] = []
     all_labels: list[torch.Tensor] = []
     for xb, yb in loader:
+        if isinstance(xb, dict):
+            if feature is None:
+                raise ValueError("Batch is a dict of features, but no feature name was provided.")
+            xb = xb[feature]
         xb = xb.to(device, non_blocking=True)
         if use_deltas:
             xb = append_deltas(xb)
@@ -431,8 +436,7 @@ def train_model(
             f"feature='{cfg.feature}' (shape={tuple(feature_shape)}, in_channels={in_channels}, use_deltas={cfg.use_deltas}) | "
             f"classes={num_classes} ({target_classes}) | "
             f"samples: train={len(train_loader.dataset)}, "
-            f"val={len(val_loader.dataset) if val_loader is not None else 0}, "
-            f"test={len(test_loader.dataset)} | "
+            f"val={len(val_loader.dataset) if val_loader is not None else 0} | "
             f"batch_size={cfg.batch_size}, epochs={cfg.epochs}"
         )
 
@@ -443,6 +447,8 @@ def train_model(
             total = 0
 
             for xb, yb in train_loader:
+                if isinstance(xb, dict):
+                    xb = xb[cfg.feature]
                 xb = xb.to(dev, non_blocking=True)
                 yb = yb.to(dev, non_blocking=True)
                 if cfg.use_deltas:
@@ -472,7 +478,7 @@ def train_model(
             train_loss = running_loss / max(1, total)
             train_acc = correct / max(1, total)
 
-            val_logits, val_labels = _collect_logits(model, monitor_loader, dev, use_deltas=cfg.use_deltas)
+            val_logits, val_labels = _collect_logits(model, monitor_loader, dev, use_deltas=cfg.use_deltas, feature=cfg.feature)
             val_loss = float(eval_criterion(val_logits, val_labels).item())
             val_preds = val_logits.argmax(dim=1).numpy()
             val_true = val_labels.numpy()
@@ -664,7 +670,7 @@ def evaluate_model(
     idx_to_label: dict[int, str] = bundle["idx_to_label"]
     temperature: float = float(bundle["temperature"])
 
-    logits, labels = _collect_logits(bundle["model"], test_loader, dev, use_deltas=cfg.use_deltas)
+    logits, labels = _collect_logits(bundle["model"], test_loader, dev, use_deltas=cfg.use_deltas, feature=cfg.feature)
 
     if len(labels) == 0:
         raise ValueError("Test loader is empty.")
@@ -740,8 +746,7 @@ def evaluate_model(
 
         plot_confusion_matrix(cm, target_classes, cm_path)
 
-        manifest_path = ds_path / "test" / "manifest.csv"
-        manifest_df = pd.read_csv(manifest_path) if manifest_path.exists() else None
+        manifest_df = None
         error_rows: list[dict] = []
         for idx in np.flatnonzero(~correct_mask):
             row_info: dict = {

@@ -7,7 +7,7 @@ import dataset_buider
 import multi_modal
 
 
-def _print_predictions(predictions: dict | list[dict]) -> None:
+def print_predictions(predictions: dict | list[dict]) -> None:
     items = [predictions] if isinstance(predictions, dict) else predictions
     print(f"\nSample Predictions ({len(items)} clip(s)):")
     for item in items:
@@ -73,7 +73,7 @@ def two_dimensional_cnn(
                 indices=sample_indices,
                 top_k=3,
             )
-            _print_predictions(cnn_preds)
+            print_predictions(cnn_preds)
         else:
             print("Skipping 2D CNN sample prediction: test_df is not available.")
 
@@ -131,7 +131,7 @@ def multi_modal_a(
                 indices=sample_indices,
                 top_k=3,
             )
-            _print_predictions(mm_preds)
+            print_predictions(mm_preds)
         else:
             print("Skipping Multi-Modal sample prediction: test_df is not available.")
 
@@ -201,10 +201,7 @@ def main(
                 test_loader=test_loader,
                 metadata=metadata,
             )
-            train_loader = dataset_name["train_loader"]
-            val_loader = dataset_name["val_loader"]
-            test_loader = dataset_name["test_loader"]
-            metadata = dataset_name["metadata"]
+            print("Model dataset saved at: ", dataset_name)
 
     if load_generated_dataset == True:
         dataset_cache = dataset_buider.load_datasets(dataset_name)
@@ -249,10 +246,10 @@ if __name__ == "__main__":
 
 
     main(
-    load_df = False,
-    compute = True,
+    load_df = True,
+    compute = False,
     img_feats_to_handle = "all",
-    save_data = True,
+    save_data = False,
     generate_dataset = True,
     save_generated_dataset= True,
     load_generated_dataset= False,
@@ -266,8 +263,6 @@ if __name__ == "__main__":
     two_dimensional_cnn_evaluate_model = True,
     two_dimensional_cnn_predict_samples = True,
     save_two_dimensional_modal_weights = True,
-    dataset_name = "a.b",
-    data_dir = r"D:/",
-    dataset_load_filename = "",
-    model_output_dir = r"artifacts\models\b1_2d_cnn_log_mel"
+    dataset_name = "b",
+    data_dir = r"D:/"
     )
