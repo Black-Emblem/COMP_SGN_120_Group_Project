@@ -11,10 +11,16 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import shutil
+import stat
+import sys
+import time
+import datetime
 import warnings
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Any, Mapping, Sequence
+import pickle
 
 # Prevent Intel OpenMP duplicate-runtime aborts on Windows conda environments
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
@@ -28,7 +34,7 @@ from torch.utils.data import DataLoader, Dataset
 import vehicle_sound_feature_extraction as vsfe
 
 DEFAULT_TARGET_LABELS: tuple[str, ...] = (
-    "Train:*",
+    "Train:Tram",
     "Car:Internal Combustion",
     "Bus",
 )
@@ -36,176 +42,267 @@ DEFAULT_TARGET_LABELS: tuple[str, ...] = (
 DEFAULT_FEATURES: tuple[str, ...] = (
     "log_mel",
     "mfcc",
+    "stft",
     "cqt",
     "zrc",
     "log_mel_img",
     "mfcc_img",
+    "stft_img",
     "cqt_img",
     "zrc_img",
+    "f_frequencies",
+    "f_magnitude",
+    "f_magnitude_db",
+    "f_peak_frequency_hz",
+    "f_spectral_centroid_hz",
+    "f_spectral_spread_hz",
+    "f_spectral_rolloff_hz",
     "waveform",
 )
 
+def save_cache(df: pd.DataFrame, label_maps: Mapping[str, int], f_name: str = r"artifacts\cache") -> None:
+    print("Started shaving df at location: ", fr"artifacts\cache\{f_name}_df_cache.pkl")
+    cache_path = Path(fr"artifacts\cache\{f_name}_df_cache.pkl")
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(cache_path, "wb") as f:
+        pickle.dump({"df": df, "label_maps": label_maps}, f, protocol=pickle.HIGHEST_PROTOCOL)
+    print("Cached df shaved")
 
-def _build_label_maps(df: pd.DataFrame) -> dict:
-    classes = sorted(df["class_name"].unique().tolist())
-    subclasses = sorted(df["subclass_name"].unique().tolist())
-    class_to_idx = {cls: idx for idx, cls in enumerate(classes)}
-    subclass_to_idx = {sub: idx for idx, sub in enumerate(subclasses)}
-    return {
-        "classes": classes,
-        "class_to_idx": class_to_idx,
-        "idx_to_class": {idx: cls for cls, idx in class_to_idx.items()},
-        "subclasses": subclasses,
-        "subclass_to_idx": subclass_to_idx,
-        "idx_to_subclass": {idx: sub for sub, idx in subclass_to_idx.items()},
-    }
+def load_cache(f_name) -> tuple[pd.DataFrame, Mapping[str, int]]:
+    print("Started loading df at location: ", f_name)
+    with open(Path(fr"artifacts\cache\{f_name}_df_cache.pkl"), "rb") as f:
+        cached = pickle.load(f)
+    print("Cache loaded")
+    return cached["df"], cached["label_maps"]
 
-
-def _match_selector(df: pd.DataFrame, selector: str) -> tuple[pd.Series, bool]:
-    """
-    Matches a class/subclass selector against ``df``.
-
-    Supported formats:
-      - ``"Class:*"``       -> all subclasses under ``Class`` (expanded)
-      - ``"Class:Subclass"`` -> exact subclass match
-      - ``"Class"``         -> all rows belonging to ``Class`` (collapsed)
-
-    Returns ``(boolean_mask, expand_subclasses)``.
-    """
-    sel = selector.strip()
-    if not sel:
-        raise ValueError("Target label selector must be a non-empty string.")
-    if sel.endswith(":*"):
-        cls_name = sel[:-2].strip()
-        if not cls_name:
-            raise ValueError(f"Invalid wildcard selector: '{selector}'.")
-        return df["class_name"] == cls_name, True
-    if ":" in sel:
-        return df["subclass_name"] == sel, False
-    return df["class_name"] == sel, False
+def is_image_feature(feature_name: str) -> bool:
+    """Returns True if ``feature_name`` refers to a spectrogram image feature."""
+    return vsfe.is_image_feature(feature_name)
 
 
-def resolve_target_labels(
+def analyse_df_and_label_map(
     df: pd.DataFrame,
-    label_level: str = "subclass",
-    target_labels: Sequence[str] | Mapping[str, Sequence[str]] | None = DEFAULT_TARGET_LABELS,
-) -> tuple[pd.DataFrame, dict]:
+    label_map: Mapping[str, Any] | None = None,
+    print_analyses: bool = True,
+) -> dict[str, Any]:
     """
-    Filters ``df`` using on-the-fly class/subclass selectors and adds
-    ``target_label`` and contiguous ``target_idx`` columns.
+    Analyses the df and label_map and output the class and subclass of the df
+    as well the count of all the classes and the all extracted features and images.
 
-    Parameters
-    ----------
-    df : pd.DataFrame
-        Input DataFrame containing ``class_name`` and ``subclass_name``.
-    label_level : {"subclass", "class"}
-        Used when ``target_labels is None`` to decide whether all subclasses or
-        all top-level classes become the target labels.
-    target_labels : None | Sequence[str] | Mapping[str, Sequence[str]]
-        - ``None``: keep all rows using ``label_level``.
-        - Sequence of selectors, e.g. ``("Train:*", "Car:Internal Combustion", "Bus")``:
-          ``"Class:*"`` expands to individual subclasses (``Train:Overground``,
-          ``Train:Tram``, ...), ``"Class:Subclass"`` selects that subclass, and
-          bare ``"Class"`` collapses the class into one target label.
-        - Mapping ``{new_label: [selectors]}``: merges all rows matching each
-          entry's selectors under ``new_label``.
+    :param df: pd.DataFrame, dataset DataFrame containing class, subclass and feature metadata
+    :param label_map: Mapping, dictionary or mapping containing class/subclass mapping metadata
+    :param print_analyses: bool, whether to print the formatted summary report (default True)
+    :return: dict containing summary statistics of classes, subclasses, features, and images
     """
-    if label_level not in ("subclass", "class"):
-        raise ValueError(f"label_level must be 'subclass' or 'class', got '{label_level}'.")
-    required = {"class_name", "subclass_name"}
-    missing = required - set(df.columns)
-    if missing:
-        raise ValueError(f"DataFrame is missing required label column(s): {sorted(missing)}")
-    if len(df) == 0:
-        raise ValueError("Cannot resolve target labels on an empty DataFrame.")
+    total_samples = len(df) if df is not None else 0
 
-    work = df.reset_index(drop=True).copy()
+    class_counts: dict[str, int] = {}
+    subclass_counts: dict[str, int] = {}
 
-    if target_labels is None:
-        col = "class_name" if label_level == "class" else "subclass_name"
-        work["target_label"] = work[col].astype(str)
-        filtered = work
-        spec: list[str] | dict[str, list[str]] | None = None
-    elif isinstance(target_labels, Mapping):
-        if not target_labels:
-            raise ValueError("target_labels mapping must not be empty.")
-        assigned = pd.Series(index=work.index, dtype=object)
-        spec = {}
-        for new_label, raw_selectors in target_labels.items():
-            selectors = (raw_selectors,) if isinstance(raw_selectors, str) else tuple(raw_selectors)
-            if not selectors:
-                raise ValueError(f"Target label '{new_label}' has an empty selector list.")
-            spec[str(new_label)] = list(selectors)
-            group_mask = pd.Series(False, index=work.index)
-            for sel in selectors:
-                mask, _ = _match_selector(work, sel)
-                if not mask.any():
-                    raise ValueError(
-                        f"Target label selector '{sel}' (for '{new_label}') matched 0 rows."
-                    )
-                group_mask |= mask
-            conflict = group_mask & assigned.notna() & (assigned != str(new_label))
-            if conflict.any():
-                raise ValueError(
-                    f"Target label '{new_label}' overlaps with another label on {int(conflict.sum())} row(s)."
-                )
-            assigned.loc[group_mask] = str(new_label)
+    if df is not None and not df.empty:
+        if "class_name" in df.columns:
+            class_counts = df["class_name"].value_counts().to_dict()
+        elif "target_label" in df.columns:
+            class_counts = df["target_label"].value_counts().to_dict()
 
-        keep_mask = assigned.notna()
-        filtered = work.loc[keep_mask].copy()
-        filtered["target_label"] = assigned.loc[keep_mask].astype(str)
-    else:
-        selectors = (target_labels,) if isinstance(target_labels, str) else tuple(target_labels)
-        if not selectors:
-            raise ValueError("target_labels sequence must not be empty.")
-        assigned = pd.Series(index=work.index, dtype=object)
-        spec = list(selectors)
-        for sel in selectors:
-            mask, expand = _match_selector(work, sel)
-            if not mask.any():
-                raise ValueError(f"Target label selector '{sel}' matched 0 rows.")
-            new_values = work.loc[mask, "subclass_name"].astype(str) if expand else str(sel.strip())
-            existing = assigned.loc[mask]
-            already_set = existing.notna()
-            if already_set.any():
-                if expand:
-                    conflict = existing[already_set] != new_values[already_set]
-                else:
-                    conflict = existing[already_set] != new_values
-                if conflict.any():
-                    raise ValueError(
-                        f"Target label selector '{sel}' conflicts with an earlier selector on "
-                        f"{int(conflict.sum())} row(s)."
-                    )
-            assigned.loc[mask] = new_values
+        if "subclass_name" in df.columns:
+            subclass_counts = df["subclass_name"].value_counts().to_dict()
 
-        keep_mask = assigned.notna()
-        filtered = work.loc[keep_mask].copy()
-        filtered["target_label"] = assigned.loc[keep_mask].astype(str)
+    classes: list[str] = []
+    subclasses: list[str] = []
+    class_to_idx: dict[str, int] = {}
+    subclass_to_idx: dict[str, int] = {}
 
-    if len(filtered) == 0:
-        raise ValueError("No rows remained after applying target_labels filter.")
+    if isinstance(label_map, Mapping):
+        if "class_to_idx" in label_map and isinstance(label_map["class_to_idx"], Mapping):
+            class_to_idx = dict(label_map["class_to_idx"])
+        if "subclass_to_idx" in label_map and isinstance(label_map["subclass_to_idx"], Mapping):
+            subclass_to_idx = dict(label_map["subclass_to_idx"])
+        if "classes" in label_map and isinstance(label_map["classes"], Sequence):
+            classes = [str(c) for c in label_map["classes"]]
+        if "subclasses" in label_map and isinstance(label_map["subclasses"], Sequence):
+            subclasses = [str(s) for s in label_map["subclasses"]]
 
-    target_classes = sorted(filtered["target_label"].unique().tolist())
-    target_to_idx = {lbl: idx for idx, lbl in enumerate(target_classes)}
-    idx_to_target = {idx: lbl for lbl, idx in target_to_idx.items()}
-    filtered["target_idx"] = filtered["target_label"].map(target_to_idx).astype(np.int64)
+        # Handle flat label_map if class_to_idx / subclass_to_idx were not explicitly keyed
+        if not class_to_idx and not subclass_to_idx:
+            for k, v in label_map.items():
+                if isinstance(v, (int, np.integer)):
+                    if ":" in str(k) or (subclass_counts and str(k) in subclass_counts):
+                        subclass_to_idx[str(k)] = int(v)
+                    else:
+                        class_to_idx[str(k)] = int(v)
 
-    target_info = {
-        "label_level": label_level,
-        "target_labels_spec": spec,
-        "target_classes": target_classes,
-        "target_to_idx": target_to_idx,
-        "idx_to_target": idx_to_target,
+    if not classes:
+        classes = sorted(class_counts.keys()) if class_counts else sorted(class_to_idx.keys())
+    if not subclasses:
+        subclasses = sorted(subclass_counts.keys()) if subclass_counts else sorted(subclass_to_idx.keys())
+
+    for idx, cls in enumerate(classes):
+        class_to_idx.setdefault(cls, idx)
+    for idx, sub in enumerate(subclasses):
+        subclass_to_idx.setdefault(sub, idx)
+
+    hierarchy: dict[str, dict[str, Any]] = {}
+    for cls in classes:
+        cls_subs = [sub for sub in subclasses if sub.startswith(f"{cls}:")]
+        hierarchy[cls] = {
+            "count": class_counts.get(cls, 0),
+            "subclasses": {sub: subclass_counts.get(sub, 0) for sub in cls_subs},
+        }
+
+    metadata_cols = {
+        "path",
+        "class_name",
+        "class_idx",
+        "subclass_name",
+        "subclass_idx",
+        "target_label",
+        "target_idx",
+        "sr",
+        "duration_sec",
     }
-    return filtered.reset_index(drop=True), target_info
+
+    extracted_features: dict[str, dict[str, Any]] = {}
+    extracted_images: dict[str, dict[str, Any]] = {}
+
+    if df is not None and not df.empty:
+        for col in df.columns:
+            if col in metadata_cols:
+                continue
+
+            is_img = is_image_feature(col)
+            valid_mask = df[col].notna()
+            valid_count = int(valid_mask.sum())
+            pct = (valid_count / total_samples * 100.0) if total_samples > 0 else 0.0
+
+            sample_item = None
+            for val in df[col]:
+                if val is not None and not (isinstance(val, float) and np.isnan(val)):
+                    sample_item = val
+                    break
+
+            sample_shape = None
+            sample_dtype = None
+            item_type = None
+
+            if sample_item is not None:
+                item_type = type(sample_item).__name__
+                if isinstance(sample_item, np.ndarray):
+                    sample_shape = list(sample_item.shape)
+                    sample_dtype = str(sample_item.dtype)
+                elif hasattr(sample_item, "shape"):
+                    sample_shape = list(sample_item.shape)
+                    sample_dtype = str(getattr(sample_item, "dtype", type(sample_item).__name__))
+                elif isinstance(sample_item, (str, Path)):
+                    item_type = "file_path"
+                    if str(sample_item).lower().endswith((".png", ".jpg", ".jpeg")):
+                        is_img = True
+                elif isinstance(sample_item, (int, float, np.number)):
+                    sample_shape = []
+                    sample_dtype = type(sample_item).__name__
+
+            feat_info = {
+                "name": col,
+                "count": valid_count,
+                "percentage": pct,
+                "type": item_type,
+                "shape": sample_shape,
+                "dtype": sample_dtype,
+            }
+
+            if is_img:
+                extracted_images[col] = feat_info
+            else:
+                extracted_features[col] = feat_info
+
+    if print_analyses:
+        print("=== Dataset Analysis ===")
+        print(f"Total samples: {total_samples}")
+
+        print(f"\n=== Classes ({len(classes)}) ===")
+        if classes:
+            for cls in classes:
+                cnt = class_counts.get(cls, 0)
+                pct = (cnt / total_samples * 100.0) if total_samples > 0 else 0.0
+                idx_str = f" [idx={class_to_idx[cls]}]" if cls in class_to_idx else ""
+                print(f"  {cls}{idx_str}: {cnt} samples ({pct:.1f}%)")
+        else:
+            print("  No classes found.")
+
+        print(f"\n=== Subclasses ({len(subclasses)}) ===")
+        if subclasses:
+            for sub in subclasses:
+                cnt = subclass_counts.get(sub, 0)
+                pct = (cnt / total_samples * 100.0) if total_samples > 0 else 0.0
+                idx_str = f" [idx={subclass_to_idx[sub]}]" if sub in subclass_to_idx else ""
+                print(f"  {sub}{idx_str}: {cnt} samples ({pct:.1f}%)")
+        else:
+            print("  No subclasses found.")
+
+        print("\n=== Hierarchy Breakdown ===")
+        if classes:
+            for cls in classes:
+                cls_info = hierarchy.get(cls, {})
+                cls_count = cls_info.get("count", class_counts.get(cls, 0))
+                cls_subs = cls_info.get("subclasses", {})
+                print(f"  {cls} ({cls_count} samples)")
+                if cls_subs:
+                    for sub, count in cls_subs.items():
+                        sub_label = sub.split(":", 1)[1] if ":" in sub else sub
+                        idx_str = f" [idx={subclass_to_idx[sub]}]" if sub in subclass_to_idx else ""
+                        print(f"    |-- {sub_label}{idx_str}: {count} samples")
+                else:
+                    print("    |-- (no registered subclasses)")
+        else:
+            print("  No hierarchy data available.")
+
+        print(f"\n=== Extracted Features ({len(extracted_features)}) ===")
+        if extracted_features:
+            for feat_name, info in extracted_features.items():
+                shape_str = f", shape={info['shape']}" if info["shape"] is not None else ""
+                dtype_str = f", dtype={info['dtype']}" if info["dtype"] is not None else ""
+                print(
+                    f"  - {feat_name}: {info['count']}/{total_samples} samples "
+                    f"({info['percentage']:.1f}%){shape_str}{dtype_str}"
+                )
+        else:
+            print("  No extracted numeric/spectrogram features found.")
+
+        print(f"\n=== Extracted Images ({len(extracted_images)}) ===")
+        if extracted_images:
+            for img_name, info in extracted_images.items():
+                type_str = f", format={info['type']}" if info["type"] is not None else ""
+                shape_str = f", shape={info['shape']}" if info["shape"] is not None else ""
+                print(
+                    f"  - {img_name}: {info['count']}/{total_samples} samples "
+                    f"({info['percentage']:.1f}%){type_str}{shape_str}"
+                )
+        else:
+            print("  No extracted image features found.")
+
+    return {
+        "total_samples": total_samples,
+        "classes": classes,
+        "class_counts": class_counts,
+        "class_to_idx": class_to_idx,
+        "subclasses": subclasses,
+        "subclass_counts": subclass_counts,
+        "subclass_to_idx": subclass_to_idx,
+        "hierarchy": hierarchy,
+        "extracted_features": extracted_features,
+        "extracted_images": extracted_images,
+        "feature_counts": {
+            **{k: v["count"] for k, v in extracted_features.items()},
+            **{k: v["count"] for k, v in extracted_images.items()},
+        },
+    }
 
 
 def split_by_subclass(
     df: pd.DataFrame,
     train_ratio: float = 0.8,
     val_ratio: float = 0.1,
-    seed: int = 42,
+    seed: int = random.randrange(1,1000),
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, dict[str, int]]]:
     """
     Randomly splits each subclass into ``train_ratio`` (default 80%) train,
@@ -300,8 +397,62 @@ def split_by_subclass(
     )
 
 
-def _is_image_feature(feat: str) -> bool:
-    return vsfe.is_image_feature(feat)
+def save_datasets(
+        train_df: pd.DataFrame,
+        val_df: pd.DataFrame,
+        test_df: pd.DataFrame,
+        split_counts,
+        label_maps: Mapping[str, int],
+        total_samples,
+        classes,
+        class_counts,
+        class_to_idx,
+        subclasses,
+        subclass_counts,
+        subclass_to_idx,
+        hierarchy,
+        extracted_features,
+        extracted_images,
+        feature_counts,
+        dataset_name:str,
+        path: str | Path = r"artifacts/datasets/"
+    ):
+    now = datetime.datetime.now()
+    time_str = now.strftime("%H-%M-%S")
+    name = f"{dataset_name}_{time_str}_datasets.pkl"
+    cache_path = Path(path) / name
+    print("Started shaving datasets at location: ", cache_path)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(cache_path, "wb") as f:
+        pickle.dump({
+            "train_df": train_df,
+            "val_df": val_df,
+            "test_df": test_df,
+            "split_counts": split_counts,
+            "label_maps": label_maps,
+            "total_samples": total_samples,
+            "classes": classes,
+            "class_counts": class_counts,
+            "class_to_idx": class_to_idx,
+            "subclasses": subclasses,
+            "subclass_counts": subclass_counts,
+            "subclass_to_idx": subclass_to_idx,
+            "hierarchy": hierarchy,
+            "extracted_features": extracted_features,
+            "extracted_images": extracted_images,
+            "feature_counts": feature_counts
+        ,}, f, protocol=pickle.HIGHEST_PROTOCOL)
+    print("Cached datasets shaved with name: ", name)
+    return name
+
+
+def load_datasets(dataset_name, path: str | Path = r"artifacts/datasets/"):
+    dataset_path = Path(path) / dataset_name if not Path(dataset_name).is_file() else Path(dataset_name)
+    print("Started loading datasets at location: ", dataset_path)
+    with open(dataset_path, "rb") as f:
+        dataset = pickle.load(f)
+    print("Dataset loaded")
+    return dataset
 
 
 def _is_missing_value(val: object) -> bool:
@@ -315,75 +466,157 @@ def _is_missing_value(val: object) -> bool:
 def _validate_features(df: pd.DataFrame, features: Sequence[str]) -> None:
     missing: list[str] = []
     for feat in features:
-        if _is_image_feature(feat):
+        if is_image_feature(feat):
             base_feat = vsfe.base_feature_name(feat)
             has_col = feat in df.columns
             has_base = base_feat in df.columns
             if not has_col and not has_base:
                 missing.append(feat)
                 continue
-
             if has_col:
                 non_missing = None
                 for val in df[feat]:
                     if not _is_missing_value(val):
                         non_missing = val
                         break
-                if non_missing is None:
-                    if not has_base:
-                        raise ValueError(
-                            f"Image feature column '{feat}' contains only missing values and "
-                            f"base feature '{base_feat}' is not present in DataFrame."
-                        )
-                elif isinstance(non_missing, (str, Path)):
-                    pass
-                elif isinstance(non_missing, np.ndarray):
-                    if not np.issubdtype(non_missing.dtype, np.number):
-                        raise TypeError(
-                            f"Image feature column '{feat}' has non-numeric array dtype '{non_missing.dtype}'."
-                        )
-                else:
-                    raise TypeError(
-                        f"Image feature column '{feat}' contains unsupported values of type "
-                        f"'{type(non_missing).__name__}' (expected image path string/Path, numeric ndarray, or None)."
-                    )
-
-            if has_base:
-                sample = df[base_feat].iloc[0]
-                if isinstance(sample, (dict, str, bytes, bool)):
-                    raise TypeError(
-                        f"Base feature column '{base_feat}' for '{feat}' contains non-numeric values of type "
-                        f"'{type(sample).__name__}'."
-                    )
-                arr = np.asarray(sample)
-                if not np.issubdtype(arr.dtype, np.number):
-                    raise TypeError(
-                        f"Base feature column '{base_feat}' for '{feat}' has non-numeric dtype '{arr.dtype}'."
+                if non_missing is None and not has_base:
+                    raise ValueError(
+                        f"Image feature column '{feat}' contains only missing values and "
+                        f"base feature '{base_feat}' is not present in DataFrame."
                     )
             continue
-
         if feat not in df.columns:
             missing.append(feat)
             continue
 
-        sample = df[feat].iloc[0]
-        if isinstance(sample, (dict, str, bytes, bool)):
-            raise TypeError(
-                f"Feature column '{feat}' contains non-numeric values of type "
-                f"'{type(sample).__name__}' and cannot be saved as a numeric array."
-            )
-        arr = np.asarray(sample)
-        if not np.issubdtype(arr.dtype, np.number):
-            raise TypeError(
-                f"Feature column '{feat}' has non-numeric dtype '{arr.dtype}' "
-                f"and cannot be saved as a numeric array."
-            )
-
     if missing:
-        raise ValueError(f"DataFrame is missing required feature column(s): {sorted(missing)}")
+        raise ValueError(
+            f"DataFrame is missing feature column(s): {missing}. Available columns: {list(df.columns)}"
+        )
 
 
-_DEFAULT_CHUNK_BYTES = 32 * 1024 * 1024  # 32 MiB float32 chunks (~64 MiB float64 stats buffer)
+def _build_label_maps(df: pd.DataFrame) -> dict:
+    classes = sorted(df["class_name"].unique().tolist())
+    subclasses = sorted(df["subclass_name"].unique().tolist())
+    class_to_idx = {cls: idx for idx, cls in enumerate(classes)}
+    subclass_to_idx = {sub: idx for idx, sub in enumerate(subclasses)}
+    return {
+        "classes": classes,
+        "class_to_idx": class_to_idx,
+        "idx_to_class": {idx: cls for cls, idx in class_to_idx.items()},
+        "subclasses": subclasses,
+        "subclass_to_idx": subclass_to_idx,
+        "idx_to_subclass": {idx: sub for sub, idx in subclass_to_idx.items()},
+    }
+
+
+def _match_selector(df: pd.DataFrame, selector: str) -> tuple[pd.Series, bool]:
+    sel = selector.strip()
+    if not sel:
+        raise ValueError("Target label selector must be a non-empty string.")
+    if sel.endswith(":*"):
+        cls_name = sel[:-2].strip()
+        if not cls_name:
+            raise ValueError(f"Invalid wildcard selector: '{selector}'.")
+        return df["class_name"] == cls_name, True
+    if ":" in sel:
+        return df["subclass_name"] == sel, False
+    return df["class_name"] == sel, False
+
+
+def resolve_target_labels(
+    df: pd.DataFrame,
+    label_level: str = "subclass",
+    target_labels: Sequence[str] | Mapping[str, Sequence[str]] | None = DEFAULT_TARGET_LABELS,
+) -> tuple[pd.DataFrame, dict]:
+    """Filters ``df`` using on-the-fly class/subclass selectors and adds target label columns."""
+    if label_level not in ("subclass", "class"):
+        raise ValueError(f"label_level must be 'subclass' or 'class', got '{label_level}'.")
+    required = {"class_name", "subclass_name"}
+    missing = required - set(df.columns)
+    if missing:
+        raise ValueError(f"DataFrame is missing required label column(s): {sorted(missing)}")
+    if len(df) == 0:
+        raise ValueError("Cannot resolve target labels on an empty DataFrame.")
+
+    work = df.reset_index(drop=True).copy()
+
+    if target_labels is None:
+        col = "class_name" if label_level == "class" else "subclass_name"
+        work["target_label"] = work[col].astype(str)
+        filtered = work
+        spec: list[str] | dict[str, list[str]] | None = None
+    elif isinstance(target_labels, Mapping):
+        if not target_labels:
+            raise ValueError("target_labels mapping must not be empty.")
+        assigned = pd.Series(index=work.index, dtype=object)
+        spec = {}
+        for new_label, raw_selectors in target_labels.items():
+            selectors = (raw_selectors,) if isinstance(raw_selectors, str) else tuple(raw_selectors)
+            if not selectors:
+                raise ValueError(f"Target label '{new_label}' has an empty selector list.")
+            spec[str(new_label)] = list(selectors)
+            group_mask = pd.Series(False, index=work.index)
+            for sel in selectors:
+                mask, _ = _match_selector(work, sel)
+                if not mask.any():
+                    raise ValueError(f"Target label selector '{sel}' (for '{new_label}') matched 0 rows.")
+                group_mask |= mask
+            conflict = group_mask & assigned.notna() & (assigned != str(new_label))
+            if conflict.any():
+                raise ValueError(
+                    f"Target label '{new_label}' overlaps with another label on {int(conflict.sum())} row(s)."
+                )
+            assigned.loc[group_mask] = str(new_label)
+
+        keep_mask = assigned.notna()
+        filtered = work.loc[keep_mask].copy()
+        filtered["target_label"] = assigned.loc[keep_mask].astype(str)
+    else:
+        selectors = (target_labels,) if isinstance(target_labels, str) else tuple(target_labels)
+        if not selectors:
+            raise ValueError("target_labels sequence must not be empty.")
+        assigned = pd.Series(index=work.index, dtype=object)
+        spec = list(selectors)
+        for sel in selectors:
+            mask, expand = _match_selector(work, sel)
+            if not mask.any():
+                raise ValueError(f"Target label selector '{sel}' matched 0 rows.")
+            new_values = work.loc[mask, "subclass_name"].astype(str) if expand else str(sel.strip())
+            existing = assigned.loc[mask]
+            already_set = existing.notna()
+            if already_set.any():
+                if expand:
+                    conflict = existing[already_set] != new_values[already_set]
+                else:
+                    conflict = existing[already_set] != new_values
+                if conflict.any():
+                    raise ValueError(
+                        f"Target label selector '{sel}' conflicts with an earlier selector on "
+                        f"{int(conflict.sum())} row(s)."
+                    )
+            assigned.loc[mask] = new_values
+
+        keep_mask = assigned.notna()
+        filtered = work.loc[keep_mask].copy()
+        filtered["target_label"] = assigned.loc[keep_mask].astype(str)
+
+    if len(filtered) == 0:
+        raise ValueError("No rows remained after applying target_labels filter.")
+
+    target_classes = sorted(filtered["target_label"].unique().tolist())
+    target_to_idx = {lbl: idx for idx, lbl in enumerate(target_classes)}
+    idx_to_target = {idx: lbl for lbl, idx in target_to_idx.items()}
+    filtered["target_idx"] = filtered["target_label"].map(target_to_idx).astype(np.int64)
+
+    target_info = {
+        "label_level": label_level,
+        "target_labels_spec": spec,
+        "target_classes": target_classes,
+        "target_to_idx": target_to_idx,
+        "idx_to_target": idx_to_target,
+    }
+    return filtered, target_info
 
 
 def _norm_axes(ndim: int, feat: str = "") -> tuple[int, ...] | None:
@@ -443,26 +676,6 @@ class _RunningNormStats:
         return self.mean.astype(np.float32), std.astype(np.float32)
 
 
-def _compute_norm_stats(
-    arr: np.ndarray,
-    chunk_bytes: int = _DEFAULT_CHUNK_BYTES,
-    feat: str = "",
-) -> tuple[np.ndarray, np.ndarray]:
-    if len(arr) == 0:
-        raise ValueError("Cannot compute normalization stats on an empty array.")
-    sample_elems = int(np.prod(arr.shape[1:])) if arr.ndim > 1 else 1
-    sample_nbytes = max(1, sample_elems * 4)
-    chunk_size = max(1, min(len(arr), max(1, chunk_bytes // sample_nbytes)))
-
-    acc = _RunningNormStats(arr.ndim, feat=feat)
-    for start in range(0, len(arr), chunk_size):
-        chunk = arr[start : start + chunk_size]
-        if chunk.dtype == np.uint8:
-            chunk = chunk.astype(np.float32) / 255.0
-        acc.update(chunk)
-    return acc.finalize()
-
-
 def _resize_uint8_if_needed(arr: np.ndarray, image_size: tuple[int, int] | None) -> np.ndarray:
     if image_size is None or arr.ndim != 2:
         return arr
@@ -513,7 +726,7 @@ def _save_image_feature_split(
     expected_shape: list[int] | None,
     expected_dtype: str | None,
     image_size: tuple[int, int],
-    chunk_bytes: int,
+    chunk_bytes: int = 64 * 1024 * 1024,
 ) -> tuple[list[int], tuple[np.ndarray, np.ndarray] | None, str, str]:
     n_samples = len(split_df)
     if n_samples == 0:
@@ -583,13 +796,7 @@ def _save_image_feature_split(
             out_file.unlink()
         raise
 
-    if sources_seen == {"png"}:
-        source_label = "png"
-    elif sources_seen == {"array"}:
-        source_label = "array"
-    else:
-        source_label = "mixed"
-
+    source_label = "png" if sources_seen == {"png"} else ("array" if sources_seen == {"array"} else "mixed")
     norm_pair = stats_acc.finalize() if stats_acc is not None else None
     return sample_shape, norm_pair, str(out_dtype.name), source_label
 
@@ -602,7 +809,7 @@ def _save_split(
     expected_shapes: dict[str, list[int]] | None = None,
     expected_dtypes: dict[str, str] | None = None,
     image_size: tuple[int, int] = vsfe.DEFAULT_IMAGE_SIZE,
-    chunk_bytes: int = _DEFAULT_CHUNK_BYTES,
+    chunk_bytes: int = 64 * 1024 * 1024,
 ) -> tuple[
     dict[str, list[int]],
     dict[str, tuple[np.ndarray, np.ndarray]],
@@ -631,7 +838,7 @@ def _save_split(
     ]
     manifest_df = split_df[manifest_cols].copy()
     for feat in features:
-        if _is_image_feature(feat) and feat in split_df.columns:
+        if is_image_feature(feat) and feat in split_df.columns:
             has_path = any(isinstance(v, (str, Path)) for v in split_df[feat])
             if has_path:
                 manifest_df[f"{feat}_path"] = [
@@ -647,7 +854,7 @@ def _save_split(
 
     for feat in features:
         out_file = split_dir / f"{feat}.npy"
-        if _is_image_feature(feat):
+        if is_image_feature(feat):
             shape, stats_pair, dtype_name, src_label = _save_image_feature_split(
                 split_df=split_df,
                 out_file=out_file,
@@ -676,9 +883,7 @@ def _save_split(
         values = split_df[feat].to_numpy(dtype=object)
         first = np.asarray(values[0])
         if not np.issubdtype(first.dtype, np.number):
-            raise TypeError(
-                f"Feature '{feat}' has non-numeric dtype '{first.dtype}'."
-            )
+            raise TypeError(f"Feature '{feat}' has non-numeric dtype '{first.dtype}'.")
 
         sample_shape = list(first.shape)
         if expected_shapes and sample_shape != expected_shapes[feat]:
@@ -701,28 +906,14 @@ def _save_split(
             with open(out_file, "wb") as f:
                 np.lib.format.write_array_header_2_0(f, header)
                 for start in range(0, n_samples, chunk_size):
-                    raw_items = values[start : start + chunk_size]
-                    try:
-                        chunk = np.stack([np.asarray(item) for item in raw_items])
-                    except ValueError as exc:
-                        raise ValueError(
-                            f"Feature '{feat}' has inconsistent sample shapes: {exc}"
-                        ) from exc
-
-                    if not np.issubdtype(chunk.dtype, np.number):
-                        raise TypeError(
-                            f"Feature '{feat}' stacked to non-numeric dtype '{chunk.dtype}'."
-                        )
-                    if list(chunk.shape[1:]) != sample_shape:
-                        raise ValueError(
-                            f"Feature '{feat}' has inconsistent sample shapes: "
-                            f"expected {sample_shape}, got {list(chunk.shape[1:])}."
-                        )
-
-                    chunk_f32 = np.ascontiguousarray(chunk, dtype=float32_dtype)
-                    chunk_f32.tofile(f)
+                    end = min(start + chunk_size, n_samples)
+                    chunk = np.ascontiguousarray(
+                        np.stack([np.asarray(v) for v in values[start:end]], axis=0),
+                        dtype=float32_dtype,
+                    )
+                    chunk.tofile(f)
                     if stats_acc is not None:
-                        stats_acc.update(chunk_f32)
+                        stats_acc.update(chunk)
         except Exception:
             if out_file.exists():
                 out_file.unlink()
@@ -752,6 +943,27 @@ def _compute_target_split_counts(
         te = int(te_counts.get(cls, 0))
         result[cls] = {"total": tr + va + te, "train": tr, "val": va, "test": te}
     return result
+
+
+def _safe_rmtree(path: Path | str, retries: int = 5, delay: float = 0.2) -> None:
+    p = Path(path)
+    if not p.exists():
+        return
+
+    def _remove_readonly(func, fpath, _excinfo):
+        try:
+            os.chmod(fpath, stat.S_IWRITE)
+            func(fpath)
+        except Exception:
+            pass
+
+    for _ in range(retries):
+        try:
+            shutil.rmtree(p, onexc=_remove_readonly)
+            return
+        except Exception:
+            time.sleep(delay)
+    shutil.rmtree(p, onexc=_remove_readonly)
 
 
 def build_dataset(
@@ -803,7 +1015,7 @@ def build_dataset(
     extra_base_cols = [
         vsfe.base_feature_name(feat)
         for feat in feat_tuple
-        if _is_image_feature(feat) and vsfe.base_feature_name(feat) in filtered_df.columns
+        if is_image_feature(feat) and vsfe.base_feature_name(feat) in filtered_df.columns
     ]
     keep_cols = list(
         dict.fromkeys(
@@ -830,7 +1042,7 @@ def build_dataset(
     )
 
     if out_path.exists() and overwrite:
-        shutil.rmtree(out_path)
+        _safe_rmtree(out_path)
     out_path.mkdir(parents=True, exist_ok=True)
 
     img_size = (int(image_size[0]), int(image_size[1]))
@@ -879,7 +1091,7 @@ def build_dataset(
         "features": list(feat_tuple),
         "feature_shapes": feature_shapes,
         "feature_dtypes": feature_dtypes,
-        "image_features": [f for f in feat_tuple if _is_image_feature(f)],
+        "image_features": [f for f in feat_tuple if is_image_feature(f)],
         "image_size": [img_size[0], img_size[1]],
         "image_sources": image_sources,
         "num_train": int(len(train_df)),
@@ -910,29 +1122,6 @@ def build_dataset(
         f"targets={target_info['target_classes']}, features={list(feat_tuple)})."
     )
     return out_path
-
-
-def get_label_mapping(
-    metadata: dict,
-    label_level: str = "target",
-) -> tuple[list[str], dict[str, int], dict[int, str]]:
-    """Extracts ``(labels, label_to_idx, idx_to_label)`` from dataset metadata."""
-    if label_level == "target":
-        labels = list(metadata["target_classes"])
-        label_to_idx = {str(k): int(v) for k, v in metadata["target_to_idx"].items()}
-        idx_to_label = {int(k): str(v) for k, v in metadata["idx_to_target"].items()}
-    elif label_level == "class":
-        labels = list(metadata["classes"])
-        label_to_idx = {str(k): int(v) for k, v in metadata["class_to_idx"].items()}
-        idx_to_label = {int(k): str(v) for k, v in metadata["idx_to_class"].items()}
-    elif label_level == "subclass":
-        labels = list(metadata["subclasses"])
-        label_to_idx = {str(k): int(v) for k, v in metadata["subclass_to_idx"].items()}
-        idx_to_label = {int(k): str(v) for k, v in metadata["idx_to_subclass"].items()}
-    else:
-        raise ValueError(f"label_level must be 'target', 'class', or 'subclass', got '{label_level}'.")
-    return labels, label_to_idx, idx_to_label
-
 
 class SavedAudioDataset(Dataset):
     """Disk-backed PyTorch Dataset for locally saved ``train``, ``val``, or ``test`` splits."""
@@ -1021,7 +1210,9 @@ class SavedAudioDataset(Dataset):
             arr = np.array(raw, dtype=np.float32, copy=True)
         if self.standardize and feat in self.norm_stats:
             mean, std = self.norm_stats[feat]
-            arr = (arr - mean[0]) / (std[0] + 1e-8)
+            m = mean[0] if mean.ndim > arr.ndim else mean
+            s = std[0] if std.ndim > arr.ndim else std
+            arr = (arr - m) / (s + 1e-8)
         if self.add_channel_dim and arr.ndim == 2:
             arr = arr[np.newaxis, :, :]
         return torch.from_numpy(np.asarray(arr, dtype=np.float32))
@@ -1032,6 +1223,28 @@ class SavedAudioDataset(Dataset):
             feat = self.features[0]
             return self._prepare(feat, self.arrays[feat][idx]), label
         return {feat: self._prepare(feat, self.arrays[feat][idx]) for feat in self.features}, label
+
+
+def get_label_mapping(
+    metadata: dict,
+    label_level: str = "target",
+) -> tuple[list[str], dict[str, int], dict[int, str]]:
+    """Extracts ``(labels, label_to_idx, idx_to_label)`` from dataset metadata."""
+    if label_level == "target":
+        labels = list(metadata["target_classes"])
+        label_to_idx = {str(k): int(v) for k, v in metadata["target_to_idx"].items()}
+        idx_to_label = {int(k): str(v) for k, v in metadata["idx_to_target"].items()}
+    elif label_level == "class":
+        labels = list(metadata["classes"])
+        label_to_idx = {str(k): int(v) for k, v in metadata["class_to_idx"].items()}
+        idx_to_label = {int(k): str(v) for k, v in metadata["idx_to_class"].items()}
+    elif label_level == "subclass":
+        labels = list(metadata["subclasses"])
+        label_to_idx = {str(k): int(v) for k, v in metadata["subclass_to_idx"].items()}
+        idx_to_label = {int(k): str(v) for k, v in metadata["idx_to_subclass"].items()}
+    else:
+        raise ValueError(f"label_level must be 'target', 'class', or 'subclass', got '{label_level}'.")
+    return labels, label_to_idx, idx_to_label
 
 
 def get_dataloaders(
