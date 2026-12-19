@@ -1,8 +1,6 @@
 import importlib
 from soupsieve.css_types import Null
 from pathlib import Path
-from typing import Any, Mapping
-import pandas as pd
 
 import vehicle_sound_feature_extraction as vsfe
 import dataset_buider
@@ -30,8 +28,8 @@ def two_dimensional_cnn(
     two_dimensional_cnn_evaluate_model: bool  = False,
     two_dimensional_cnn_predict_samples: bool  = False,
     save_two_dimensional_modal_weights: bool = False,
-    dataset_output_dir: str | Path = r"artifacts\datasets\b1_train_ice_bus_80_10_10",
-    model_output_dir: str | Path = r"artifacts\models\cnn_2d"
+    model_output_dir: str | Path = r"artifacts\models\cnn_2d",
+    test_df=None,
     ):
 
     cnn_2d = importlib.import_module("2d_cnn")
@@ -66,8 +64,21 @@ def two_dimensional_cnn(
             output_dir=model_output_dir,
         )
 
+    if two_dimensional_cnn_predict_samples == True:
+        if test_df is not None and not test_df.empty:
+            sample_indices = list(range(min(5, len(test_df))))
+            cnn_preds = cnn_2d.predict_from_dataframe(
+                df=test_df,
+                checkpoint_or_bundle=cnn_bundle,
+                indices=sample_indices,
+                top_k=3,
+            )
+            _print_predictions(cnn_preds)
+        else:
+            print("Skipping 2D CNN sample prediction: test_df is not available.")
 
-def multi_modal(
+
+def multi_modal_a(
     train_loader,
     val_loader,
     test_loader,
@@ -77,8 +88,8 @@ def multi_modal(
     multi_modal_evaluate_model: bool  = False,
     multi_modal_predict_samples: bool  = False,
     save_multi_modal_weights: bool = False,
-    dataset_output_dir: str | Path = r"artifacts\datasets\b1_train_ice_bus_80_10_10",
-    model_output_dir: str | Path = r"artifacts\models\multi_modal"
+    model_output_dir: str | Path = r"artifacts\models\multi_modal",
+    test_df=None,
     ):
 
     mm_cfg = multi_modal.MultiModalConfig(
@@ -111,6 +122,19 @@ def multi_modal(
             output_dir=model_output_dir,
         )
 
+    if multi_modal_predict_samples == True:
+        if test_df is not None and not test_df.empty:
+            sample_indices = list(range(min(5, len(test_df))))
+            mm_preds = multi_modal.predict_from_dataframe(
+                df=test_df,
+                checkpoint_or_bundle=mm_bundle,
+                indices=sample_indices,
+                top_k=3,
+            )
+            _print_predictions(mm_preds)
+        else:
+            print("Skipping Multi-Modal sample prediction: test_df is not available.")
+
 def main(
     load_df: bool = True,
     compute: bool = False,
@@ -120,20 +144,20 @@ def main(
     save_generated_dataset: bool = False,
     load_generated_dataset: bool = False,
     multi_modal_train_model: bool  = False,
+    load_multi_modal_cnn_model: bool  = False,
     multi_modal_evaluate_model: bool  = False,
     multi_modal_predict_samples: bool  = False,
     save_multi_modal_weights: bool = False,
-    two_dimensional_cnn_train_model: bool  = False,
-    two_dimensional_cnn_evaluate_model: bool  = False,
-    two_dimensional_cnn_predict_samples: bool  = False,
+    two_dimensional_cnn_train_model: bool = False,
+    load_two_dimensional_cnn_model: bool  = False,
+    two_dimensional_cnn_evaluate_model: bool = False,
+    two_dimensional_cnn_predict_samples: bool = False,
     save_two_dimensional_modal_weights: bool = False,
     dataset_name: str = "a.b.c",
-    data_dir: str | Path = r"D:/",
-    dataset_load_filename:str = "b1_train_ice_bus_80_10_10",
-    dataset_output_dir: str | Path = r"artifacts\datasets\b1_train_ice_bus_80_10_10",
-    model_output_dir: str | Path = r"artifacts\models\b1_2d_cnn_log_mel",
+    data_dir: str | Path = r"D:/"
 ):
     df, label_map = Null, Null
+    test_df = None
     if compute == True or save_data == True :
         df, label_map = vsfe.load_wav_files(data_dir + dataset_name)
         df = vsfe.compute_cqt_batch(df)
@@ -162,59 +186,55 @@ def main(
     dataset_buider.analyse_df_and_label_map(df, label_map)
 
     if generate_dataset == True:
-        dataset_buider.split_by_subclass(df)
-        train_df, val_df, test_df, split_counts = dataset_buider.split_by_subclass(df)
+        train_df, val_df, test_df, split_counts, train_loader, val_loader, test_loader, metadata = dataset_buider.split_by_subclass(df)
         total_samples, classes, class_counts, class_to_idx, subclasses, subclass_counts, subclass_to_idx, hierarchy, extracted_features, extracted_images, feature_counts = dataset_buider.analyse_df_and_label_map(df, label_map, print_analyses=False)
 
         if save_generated_dataset == True:
-            dataset_name = dataset_buider.save_datasets(train_df, val_df, test_df, split_counts, label_map, total_samples, classes, class_counts, class_to_idx, subclasses, subclass_counts, subclass_to_idx, hierarchy, extracted_features, extracted_images, feature_counts, dataset_name)
+            dataset_name = dataset_buider.save_datasets(
+                train_df=train_df,
+                val_df=val_df,
+                test_df=test_df,
+                split_counts=split_counts,
+                dataset_name=dataset_name,
+                train_loader=train_loader,
+                val_loader=val_loader,
+                test_loader=test_loader,
+                metadata=metadata,
+            )
+            train_loader = dataset_name["train_loader"]
+            val_loader = dataset_name["val_loader"]
+            test_loader = dataset_name["test_loader"]
+            metadata = dataset_name["metadata"]
 
     if load_generated_dataset == True:
         dataset_cache = dataset_buider.load_datasets(dataset_name)
         print (dataset_cache)
 
-
-
-    features_to_build = (
-        "log_mel",
-        "mfcc",
-        "cqt",
-        "zrc",
-        "log_mel_img",
-        "mfcc_img",
-        "cqt_img",
-        "zrc_img",
-        "waveform",
-        "f_frequencies",
-        "f_magnitude",
-        "f_magnitude_db",
-        "f_peak_frequency_hz",
-        "f_spectral_centroid_hz",
-        "f_spectral_spread_hz",
-        "f_spectral_rolloff_hz",
+    two_dimensional_cnn(
+        train_loader,
+        val_loader,
+        test_loader,
+        metadata,
+        two_dimensional_cnn_train_model=multi_modal_train_model,
+        load_two_dimensional_cnn_model=load_multi_modal_cnn_model,
+        two_dimensional_cnn_evaluate_model=multi_modal_evaluate_model,
+        two_dimensional_cnn_predict_samples=multi_modal_predict_samples,
+        save_two_dimensional_modal_weights=save_multi_modal_weights,
+        test_df=test_df,
     )
-    dataset_path = dataset_buider.build_dataset(
-        df = df,
-        output_dir = dataset_output_dir,
-        features = [f for f in features_to_build if f in df.columns],
-        label_maps = label_map,
-        label_level = "subclass",
-        target_labels = None,
-        train_ratio = 0.8,
-        val_ratio = 0.1,
-        overwrite= True,
+
+    multi_modal_a(
+        train_loader,
+        val_loader,
+        test_loader,
+        metadata,
+        multi_modal_train_model =two_dimensional_cnn_train_model,
+        load_multi_modal_model =load_two_dimensional_cnn_model,
+        multi_modal_evaluate_model =two_dimensional_cnn_evaluate_model,
+        multi_modal_predict_samples =two_dimensional_cnn_predict_samples,
+        save_multi_modal_weights =save_two_dimensional_modal_weights,
+        test_df=test_df,
     )
-    print("Model_dataset Created and saved at: ", dataset_path)
-
-    multi_modal_train_model: bool  = False,
-    multi_modal_evaluate_model: bool  = False,
-    multi_modal_predict_samples: bool  = False,
-    save_multi_modal_weights: bool = False,
-
-    two_dimensional_cnn_train_model= True,
-    two_dimensional_cnn_evaluate_model = True,
-    two_dimensional_cnn_predict_samples = True,
-    save_two_dimensional_modal_weights = True,
 
 if __name__ == "__main__":
     """
@@ -237,10 +257,12 @@ if __name__ == "__main__":
     save_generated_dataset= True,
     load_generated_dataset= False,
     multi_modal_train_model = True,
+    load_multi_modal_cnn_model = False,
     multi_modal_evaluate_model = True,
     multi_modal_predict_samples = True,
     save_multi_modal_weights = True,
     two_dimensional_cnn_train_model= True,
+    load_two_dimensional_cnn_model = False,
     two_dimensional_cnn_evaluate_model = True,
     two_dimensional_cnn_predict_samples = True,
     save_two_dimensional_modal_weights = True,
