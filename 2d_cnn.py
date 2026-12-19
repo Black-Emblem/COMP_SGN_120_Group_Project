@@ -50,8 +50,8 @@ class CNN2DConfig:
     dropout: float = 0.35
     batch_size: int = 32
     epochs: int = 500
-    learning_rate: float = 1e-3
-    weight_decay: float = 1e-4
+    learning_rate: float = 0.001
+    weight_decay: float = 0.0001
     label_smoothing: float = 0.05
     mixup_alpha: float = 0.3
     use_class_weights: bool = True
@@ -65,6 +65,7 @@ class CNN2DConfig:
     sample_rate: int = 48000
     duration_sec: float = 6.0
     seed: int = 42
+    selected_classes: tuple[str, ...] | None = None
 
     @classmethod
     def from_dict(cls, data: dict) -> "CNN2DConfig":
@@ -72,6 +73,8 @@ class CNN2DConfig:
         filtered = {k: v for k, v in data.items() if k in valid_names}
         if "channels" in filtered and isinstance(filtered["channels"], list):
             filtered["channels"] = tuple(int(c) for c in filtered["channels"])
+        if "selected_classes" in filtered and isinstance(filtered["selected_classes"], list):
+            filtered["selected_classes"] = tuple(str(c) for c in filtered["selected_classes"])
         return cls(**filtered)
 
 
@@ -344,6 +347,62 @@ def plot_training_curves(history_df: pd.DataFrame, save_path: str | Path) -> Pat
     return path
 
 
+class _FilteredRemappedDataset(torch.utils.data.Dataset):
+    """Subset + label-remapping wrapper that preserves ``norm_stats`` and ``labels``."""
+
+    def __init__(
+        self,
+        dataset: torch.utils.data.Dataset,
+        indices: list[int],
+        old_to_new_idx: dict[int, int],
+    ) -> None:
+        self.dataset = dataset
+        self.indices = indices
+        self.old_to_new_idx = old_to_new_idx
+        self.norm_stats = getattr(dataset, "norm_stats", {})
+        raw_labels = np.asarray(dataset.labels, dtype=np.int64)
+        self.labels = np.asarray(
+            [old_to_new_idx[int(raw_labels[i])] for i in indices],
+            dtype=np.int64,
+        )
+
+    def __len__(self) -> int:
+        return len(self.indices)
+
+    def __getitem__(self, idx: int):
+        x, y = self.dataset[self.indices[idx]]
+        new_y = torch.tensor(self.old_to_new_idx[int(y)], dtype=torch.long)
+        return x, new_y
+
+
+def _filter_dataloader_by_classes(
+    loader: torch.utils.data.DataLoader | None,
+    old_label_to_idx: dict[str, int],
+    selected_classes: list[str],
+    shuffle: bool,
+) -> torch.utils.data.DataLoader | None:
+    if loader is None:
+        return None
+    old_to_new_idx = {
+        int(old_label_to_idx[cls_name]): new_idx
+        for new_idx, cls_name in enumerate(selected_classes)
+    }
+    raw_labels = np.asarray(loader.dataset.labels, dtype=np.int64)
+    keep_indices = [i for i, lbl in enumerate(raw_labels) if int(lbl) in old_to_new_idx]
+    if not keep_indices:
+        raise ValueError(
+            f"No samples remain in dataloader after filtering to selected_classes={selected_classes}."
+        )
+    filtered_ds = _FilteredRemappedDataset(loader.dataset, keep_indices, old_to_new_idx)
+    return torch.utils.data.DataLoader(
+        filtered_ds,
+        batch_size=loader.batch_size or 32,
+        shuffle=shuffle,
+        num_workers=loader.num_workers,
+        pin_memory=loader.pin_memory,
+    )
+
+
 def train_model(
     train_loader: torch.utils.data.DataLoader,
     val_loader: torch.utils.data.DataLoader | None,
@@ -401,6 +460,24 @@ def train_model(
         target_classes, label_to_idx, idx_to_label = dataset_buider.get_label_mapping(
             metadata, cfg.label_level
         )
+        if cfg.selected_classes is not None:
+            selected = list(dict.fromkeys(str(c) for c in cfg.selected_classes))
+            missing = [c for c in selected if c not in label_to_idx]
+            if missing:
+                raise ValueError(
+                    f"Unknown selected_classes for label_level='{cfg.label_level}': {missing}. "
+                    f"Available: {target_classes}"
+                )
+            train_loader = _filter_dataloader_by_classes(
+                train_loader, label_to_idx, selected, shuffle=True
+            )
+            val_loader = _filter_dataloader_by_classes(
+                val_loader, label_to_idx, selected, shuffle=False
+            )
+            target_classes = selected
+            label_to_idx = {c: i for i, c in enumerate(selected)}
+            idx_to_label = {i: c for i, c in enumerate(selected)}
+
         num_classes = len(target_classes)
         if num_classes < 2:
             raise ValueError(f"Training requires at least 2 classes, got {num_classes}.")

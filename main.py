@@ -30,14 +30,17 @@ def two_dimensional_cnn(
     save_two_dimensional_modal_weights: bool = False,
     model_output_dir: str | Path = r"artifacts\models\cnn_2d",
     test_df=None,
+    label_level: str = "class",
+    selected_classes: tuple[str, ...] | list[str] | None = None,
     ):
 
     cnn_2d = importlib.import_module("2d_cnn")
 
     cnn_cfg = cnn_2d.CNN2DConfig(
         feature="log_mel",
-        label_level="subclass",
-        epochs=40,
+        label_level=label_level,
+        selected_classes=tuple(selected_classes) if selected_classes is not None else None,
+        epochs=500,
         batch_size=32,
     )
 
@@ -90,12 +93,15 @@ def multi_modal_a(
     save_multi_modal_weights: bool = False,
     model_output_dir: str | Path = r"artifacts\models\multi_modal",
     test_df=None,
+    label_level: str = "subclass",
+    selected_classes: tuple[str, ...] | list[str] | None = None,
     ):
 
     mm_cfg = multi_modal.MultiModalConfig(
         features=("log_mel", "mfcc", "cqt", "waveform"),
-        label_level="subclass",
-        epochs=40,
+        label_level=label_level,
+        selected_classes=tuple(selected_classes) if selected_classes is not None else None,
+        epochs=500,
         batch_size=32,
     )
 
@@ -154,9 +160,14 @@ def main(
     two_dimensional_cnn_predict_samples: bool = False,
     save_two_dimensional_modal_weights: bool = False,
     dataset_name: str = "a.b.c",
-    data_dir: str | Path = r"D:/"
+    dataset_name_b: str = "a.b.c_19-44-03_datasets.pkl",
+    data_dir: str | Path = r"D:/",
+    two_dimensional_cnn_model_label_level: str = "class",
+    multi_modal_label_level: str = "class",
+    two_dimensional_cnn_model_selected_classes: tuple[str, ...] | list[str] | None = None,
+    multi_modal_selected_classes: tuple[str, ...] | list[str] | None = None,
 ):
-    df, label_map = Null, Null
+    df, label_map = None, None
     test_df = None
     if compute == True or save_data == True :
         df, label_map = vsfe.load_wav_files(data_dir + dataset_name)
@@ -176,12 +187,13 @@ def main(
             cmap_type="gray",
             image_type=img_feats_to_handle
         )
-
+        dataset_buider.analyse_df_and_label_map(df, label_map)
         if save_data == True:
             dataset_buider.save_cache(df, label_map, dataset_name)
 
     if load_df == True:
         df, label_map = dataset_buider.load_cache(dataset_name)
+        dataset_buider.analyse_df_and_label_map(df, label_map)
 
     dataset_buider.analyse_df_and_label_map(df, label_map)
 
@@ -204,8 +216,15 @@ def main(
             print("Model dataset saved at: ", dataset_name)
 
     if load_generated_dataset == True:
-        dataset_cache = dataset_buider.load_datasets(dataset_name)
-        print (dataset_cache)
+        dataset_cache = dataset_buider.load_datasets(dataset_name_b)
+        train_df = dataset_cache["train_df"]
+        val_df = dataset_cache["val_df"]
+        test_df = dataset_cache["test_df"]
+        split_counts = dataset_cache["split_counts"]
+        train_loader = dataset_cache["train_loader"]
+        val_loader = dataset_cache["val_loader"]
+        test_loader = dataset_cache["test_loader"]
+        metadata = dataset_cache["metadata"]
 
     two_dimensional_cnn(
         train_loader,
@@ -218,6 +237,8 @@ def main(
         two_dimensional_cnn_predict_samples=multi_modal_predict_samples,
         save_two_dimensional_modal_weights=save_multi_modal_weights,
         test_df=test_df,
+        label_level=two_dimensional_cnn_model_label_level,
+        selected_classes=two_dimensional_cnn_model_selected_classes,
     )
 
     multi_modal_a(
@@ -231,6 +252,8 @@ def main(
         multi_modal_predict_samples =two_dimensional_cnn_predict_samples,
         save_multi_modal_weights =save_two_dimensional_modal_weights,
         test_df=test_df,
+        label_level=multi_modal_label_level,
+        selected_classes=multi_modal_selected_classes,
     )
 
 if __name__ == "__main__":
@@ -244,15 +267,14 @@ if __name__ == "__main__":
     c1 == part 1 of dataset c
     """
 
-
     main(
-    load_df = True,
+    load_df = False,
     compute = False,
     img_feats_to_handle = "all",
     save_data = False,
-    generate_dataset = True,
-    save_generated_dataset= True,
-    load_generated_dataset= False,
+    generate_dataset = False,
+    save_generated_dataset= False,
+    load_generated_dataset= True,
     multi_modal_train_model = True,
     load_multi_modal_cnn_model = False,
     multi_modal_evaluate_model = True,
@@ -264,5 +286,11 @@ if __name__ == "__main__":
     two_dimensional_cnn_predict_samples = True,
     save_two_dimensional_modal_weights = True,
     dataset_name = "a.b.c",
-    data_dir = r"D:/"
+    dataset_name_b = "a.b.c_19-44-03_datasets.pkl",
+    data_dir = r"D:/",
+    two_dimensional_cnn_model_label_level = "class",  # "class", "subclass", or "target"
+    multi_modal_label_level = "subclass",  # "class", "subclass", or "target"
+    #two_dimensional_cnn_model_selected_classes = ("Airplane", "Bicycles", "Train", "Truck", "Bus", "Car"),   # e.g. ("car", "truck") or ("sedan", "diesel_truck") or None for all.
+    two_dimensional_cnn_model_selected_classes = ("Train", "Bus", "Car"),   # e.g. ("car", "truck") or ("sedan", "diesel_truck") or None for all.
+    multi_modal_selected_classes = None,   # e.g. ("car", "truck") or ("sedan", "diesel_truck") or None for all.
     )
