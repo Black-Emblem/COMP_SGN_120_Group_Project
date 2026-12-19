@@ -397,25 +397,200 @@ def split_by_subclass(
     )
 
 
+class InMemoryAudioDataset(Dataset):
+    """In-memory PyTorch Dataset mirroring ``SavedAudioDataset``."""
+
+    def __init__(
+        self,
+        df: pd.DataFrame,
+        features: str | Sequence[str],
+        metadata: dict,
+        norm_stats: dict[str, tuple[np.ndarray, np.ndarray]],
+        label_level: str = "subclass",
+        standardize: bool = True,
+        add_channel_dim: bool = True,
+    ) -> None:
+        self.metadata = metadata
+        self.norm_stats = norm_stats
+        self.standardize = standardize
+        self.add_channel_dim = add_channel_dim
+
+        if isinstance(features, str):
+            self.single_feature = True
+            self.features = [features]
+        else:
+            self.single_feature = False
+            self.features = list(features)
+
+        if label_level == "target":
+            idx_map = metadata["target_to_idx"]
+            col = "subclass_name" if all(v in idx_map for v in df["subclass_name"]) else "class_name"
+            self.labels = df[col].map(idx_map).to_numpy(dtype=np.int64)
+        elif label_level == "class":
+            self.labels = df["class_name"].map(metadata["class_to_idx"]).to_numpy(dtype=np.int64)
+        elif label_level == "subclass":
+            self.labels = df["subclass_name"].map(metadata["subclass_to_idx"]).to_numpy(dtype=np.int64)
+        else:
+            raise ValueError(f"label_level must be 'target', 'class', or 'subclass', got '{label_level}'.")
+
+        self.arrays: dict[str, np.ndarray] = {}
+        for feat in self.features:
+            arrs = [np.asarray(v, dtype=np.float32) for v in df[feat].tolist()]
+            self.arrays[feat] = np.stack(arrs, axis=0) if arrs else np.empty((0,), dtype=np.float32)
+
+    def close(self) -> None:
+        self.arrays.clear()
+
+    def __len__(self) -> int:
+        return len(self.labels)
+
+    def _prepare(self, feat: str, raw: np.ndarray) -> torch.Tensor:
+        if raw.dtype == np.uint8:
+            arr = np.array(raw, dtype=np.float32, copy=True) / 255.0
+        else:
+            arr = np.array(raw, dtype=np.float32, copy=True)
+        if self.standardize and feat in self.norm_stats:
+            mean, std = self.norm_stats[feat]
+            m = mean[0] if mean.ndim > arr.ndim else mean
+            s = std[0] if std.ndim > arr.ndim else std
+            arr = (arr - m) / (s + 1e-8)
+        if self.add_channel_dim and arr.ndim == 2:
+            arr = arr[np.newaxis, :, :]
+        return torch.from_numpy(np.asarray(arr, dtype=np.float32))
+
+    def __getitem__(self, idx: int):
+        label = torch.tensor(int(self.labels[idx]), dtype=torch.long)
+        if self.single_feature:
+            feat = self.features[0]
+            return self._prepare(feat, self.arrays[feat][idx]), label
+        return {feat: self._prepare(feat, self.arrays[feat][idx]) for feat in self.features}, label
+
+
+def split_by_subclass(
+    df: pd.DataFrame,
+    train_ratio: float = 0.8,
+    val_ratio: float = 0.1,
+    seed: int = random.randrange(1,1000),
+    features: str | Sequence[str] | None = None,
+    label_level: str = "subclass",
+    batch_size: int = 32,
+    standardize: bool = True,
+    add_channel_dim: bool = True,
+    num_workers: int = 0,
+    pin_memory: bool = False,
+    label_maps: Mapping[str, Any] | None = None,
+) -> tuple[
+    pd.DataFrame,
+    pd.DataFrame,
+    pd.DataFrame,
+    dict[str, dict[str, int]],
+    DataLoader,
+    DataLoader | None,
+    DataLoader,
+    dict,
+]:
+    """
+    Randomly splits each subclass into train/val/test DataFrames and also
+    constructs ``train_loader``, ``val_loader``, ``test_loader``, and ``metadata``
+    matching ``get_dataloaders``.
+    """
+    train_df, val_df, test_df, split_counts = _split_by_subclass_dfs(
+        df=df, train_ratio=train_ratio, val_ratio=val_ratio, seed=seed
+    )
+
+    if features is None:
+        candidate_features = (
+            "log_mel", "mfcc", "cqt", "zrc", "waveform",
+            "f_frequencies", "f_magnitude", "f_magnitude_db",
+            "f_peak_frequency_hz", "f_spectral_centroid_hz",
+            "f_spectral_spread_hz", "f_spectral_rolloff_hz",
+        )
+        active_features = [f for f in candidate_features if f in df.columns]
+    elif isinstance(features, str):
+        active_features = [features]
+    else:
+        active_features = list(features)
+
+    maps = dict(label_maps) if label_maps is not None else _build_label_maps(df)
+    target_classes = list(maps.get("subclasses", sorted(df["subclass_name"].unique().tolist())))
+    target_to_idx = dict(maps.get("subclass_to_idx", {c: i for i, c in enumerate(target_classes)}))
+    idx_to_target = {int(v): str(k) for k, v in target_to_idx.items()}
+
+    feature_shapes: dict[str, list[int]] = {}
+    norm_stats: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for feat in active_features:
+        sample_arr = np.asarray(train_df[feat].iloc[0], dtype=np.float32)
+        feature_shapes[feat] = list(sample_arr.shape)
+        stacked = np.stack([np.asarray(v, dtype=np.float32) for v in train_df[feat].tolist()], axis=0)
+        mean = stacked.mean(axis=0, keepdims=False).astype(np.float32)
+        std = stacked.std(axis=0, keepdims=False).astype(np.float32)
+        norm_stats[feat] = (mean, std)
+
+    metadata = {
+        "features": active_features,
+        "feature_shapes": feature_shapes,
+        "label_level": label_level,
+        "target_classes": target_classes,
+        "target_to_idx": target_to_idx,
+        "idx_to_target": idx_to_target,
+        "classes": list(maps["classes"]),
+        "class_to_idx": dict(maps["class_to_idx"]),
+        "idx_to_class": {int(k): str(v) for k, v in maps["idx_to_class"].items()},
+        "subclasses": list(maps["subclasses"]),
+        "subclass_to_idx": dict(maps["subclass_to_idx"]),
+        "idx_to_subclass": {int(k): str(v) for k, v in maps["idx_to_subclass"].items()},
+        "num_train": int(len(train_df)),
+        "num_val": int(len(val_df)),
+        "num_test": int(len(test_df)),
+        "split_counts": split_counts,
+    }
+
+    ds_features: str | Sequence[str] = features if isinstance(features, str) else active_features
+    train_ds = InMemoryAudioDataset(
+        train_df, ds_features, metadata, norm_stats, label_level, standardize, add_channel_dim
+    )
+    test_ds = InMemoryAudioDataset(
+        test_df, ds_features, metadata, norm_stats, label_level, standardize, add_channel_dim
+    )
+    train_loader = DataLoader(
+        train_ds, batch_size=batch_size, shuffle=True, num_workers=num_workers, pin_memory=pin_memory
+    )
+    test_loader = DataLoader(
+        test_ds, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=pin_memory
+    )
+
+    val_loader: DataLoader | None = None
+    if len(val_df) > 0:
+        val_ds = InMemoryAudioDataset(
+            val_df, ds_features, metadata, norm_stats, label_level, standardize, add_channel_dim
+        )
+        val_loader = DataLoader(
+            val_ds, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=pin_memory
+        )
+
+    return (
+        train_df,
+        val_df,
+        test_df,
+        split_counts,
+        train_loader,
+        val_loader,
+        test_loader,
+        metadata,
+    )
+
+
 def save_datasets(
         train_df: pd.DataFrame,
         val_df: pd.DataFrame,
         test_df: pd.DataFrame,
         split_counts,
-        label_maps: Mapping[str, int],
-        total_samples,
-        classes,
-        class_counts,
-        class_to_idx,
-        subclasses,
-        subclass_counts,
-        subclass_to_idx,
-        hierarchy,
-        extracted_features,
-        extracted_images,
-        feature_counts,
         dataset_name:str,
-        path: str | Path = r"artifacts/datasets/"
+        path: str | Path = r"artifacts/datasets/",
+        train_loader: DataLoader | None = None,
+        val_loader: DataLoader | None = None,
+        test_loader: DataLoader | None = None,
+        metadata: dict | None = None,
     ):
     now = datetime.datetime.now()
     time_str = now.strftime("%H-%M-%S")
@@ -429,19 +604,11 @@ def save_datasets(
             "val_df": val_df,
             "test_df": test_df,
             "split_counts": split_counts,
-            "label_maps": label_maps,
-            "total_samples": total_samples,
-            "classes": classes,
-            "class_counts": class_counts,
-            "class_to_idx": class_to_idx,
-            "subclasses": subclasses,
-            "subclass_counts": subclass_counts,
-            "subclass_to_idx": subclass_to_idx,
-            "hierarchy": hierarchy,
-            "extracted_features": extracted_features,
-            "extracted_images": extracted_images,
-            "feature_counts": feature_counts
-        ,}, f, protocol=pickle.HIGHEST_PROTOCOL)
+            "train_loader": train_loader,
+            "val_loader": val_loader,
+            "test_loader": test_loader,
+            "metadata": metadata,
+        }, f, protocol=pickle.HIGHEST_PROTOCOL)
     print("Cached datasets shaved with name: ", name)
     return name
 
@@ -1037,7 +1204,7 @@ def build_dataset(
     work_df["class_idx"] = work_df["class_name"].map(maps["class_to_idx"]).astype(np.int64)
     work_df["subclass_idx"] = work_df["subclass_name"].map(maps["subclass_to_idx"]).astype(np.int64)
 
-    train_df, val_df, test_df, split_counts = split_by_subclass(
+    train_df, val_df, test_df, split_counts = _split_by_subclass_dfs(
         work_df, train_ratio=train_ratio, val_ratio=val_ratio, seed=seed
     )
 
