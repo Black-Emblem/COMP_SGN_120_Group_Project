@@ -9,9 +9,6 @@ from PIL import Image
 import librosa
 from pathlib import Path
 from typing import Sequence
-import random
-import time
-import sounddevice as sd
 import gc
 from tqdm import tqdm
 
@@ -296,45 +293,6 @@ def load_wav_files(
 
     return df, label_maps
 
-def analyse_classes_and_sample_count(df, label_maps):
-    """
-    Prints summary statistics of audio classes and subclasses along with sample counts and hierarchical breakdown.
-
-    :param df: pd.DataFrame, dataset DataFrame containing class and subclass metadata
-    :param label_maps: dict, dictionary containing class and subclass mapping metadata
-    """
-    total_samples = len(df)
-    print(f"Total samples: {total_samples}")
-
-    class_counts = df["class_name"].value_counts().to_dict()
-    subclass_counts = df["subclass_name"].value_counts().to_dict()
-
-    classes = label_maps.get("classes") or sorted(class_counts.keys())
-    subclasses = label_maps.get("subclasses") or sorted(subclass_counts.keys())
-    class_to_idx = label_maps.get("class_to_idx", {})
-    subclass_to_idx = label_maps.get("subclass_to_idx", {})
-
-    print("\n=== Classes ===")
-    for cls in classes:
-        count = class_counts.get(cls, 0)
-        idx_str = f" [idx={class_to_idx[cls]}]" if cls in class_to_idx else ""
-        print(f"  {cls}{idx_str}: {count}")
-
-    print("\n=== Subclasses ===")
-    for sub in subclasses:
-        count = subclass_counts.get(sub, 0)
-        idx_str = f" [idx={subclass_to_idx[sub]}]" if sub in subclass_to_idx else ""
-        print(f"  {sub}{idx_str}: {count}")
-
-    print("\n=== Hierarchy Breakdown ===")
-    for cls in classes:
-        cls_count = class_counts.get(cls, 0)
-        cls_subs = [sub for sub in subclasses if sub.startswith(f"{cls}:")]
-        print(f"  {cls} ({cls_count} samples)")
-        for sub in cls_subs:
-            sub_label = sub.split(":", 1)[1]
-            print(f"    └── {sub_label} ({sub}): {subclass_counts.get(sub, 0)}")
-
 def compute_cqt_spectrogram_specific(waveform: np.ndarray, sr: int = 48000):
     """
     Computes the Constant-Q transform (CQT) spectrogram in decibels (dB) for a given audio waveform.
@@ -379,30 +337,6 @@ def compute_cqt_batch(df: pd.DataFrame):
     out_df["cqt"] = cqt_list
     return out_df
 
-def plot_cqt_spectrogram(cqt_db: np.ndarray, sr: int = 48000, title: str = "Constant-Q Spectrogram"):
-    """
-    Displays and visualizes a Constant-Q transform (CQT) spectrogram with musical pitch scale on y-axis and time on x-axis.
-
-    :param cqt_db: np.ndarray, CQT spectrogram magnitude in dB
-    :param sr: int, sample rate in Hz (default: 48000)
-    :param title: str, title of the plot (default: 'Constant-Q Spectrogram')
-    """
-    fig, ax = plt.subplots(figsize=(10, 4))
-    img = librosa.display.specshow(
-        cqt_db,
-        sr = sr,
-        hop_length = 512,
-        fmin = librosa.note_to_hz("C1"),
-        bins_per_octave = 12,
-        x_axis = "time",
-        y_axis = "cqt_note",
-        ax = ax,
-    )
-    fig.colorbar(img, ax = ax, format="%+2.0f dB")
-    ax.set_title(title)
-    plt.tight_layout()
-    plt.show()
-
 def mfcc_batch(df: pd.DataFrame):
     """
     Computes Mel-Frequency Cepstral Coefficients (MFCCs) for each audio waveform in the DataFrame.
@@ -432,23 +366,6 @@ def mfcc_specific(waveform: np.ndarray, sr: int):
         sr=int(sr),
     ).astype(np.float32)
     return mfcc
-
-def plot_mfcc(row):
-    """
-    Plots the Mel-Frequency Cepstral Coefficients (MFCCs) for a single audio sample row.
-
-    :param row: pd.Series or dict-like, sample row containing 'mfcc', 'sr', and 'subclass_name'
-    """
-    mfcc = row["mfcc"]
-    sr = int(row["sr"])
-    label = row["subclass_name"]
-
-    fig, ax = plt.subplots(figsize=(10, 4))
-    img = librosa.display.specshow(mfcc, sr=sr, x_axis="time", ax=ax)
-    ax.set(title=f"MFCCs — {label}", ylabel="MFCC Coefficient")
-    fig.colorbar(img, ax=ax, format="%+2.f")
-    plt.tight_layout()
-    plt.show()
 
 def stft_mag_batch(df: pd.DataFrame):
     n_fft = 4096
@@ -645,95 +562,6 @@ def fourier_frequency_analysis_batch(df: pd.DataFrame):
     out_df["f_spectral_rolloff_hz"] = spectral_rolloff_hz_list
     return out_df
 
-def plot_fourier_spectrum(analysis_result: dict, title: str = "Fourier Frequency Spectrum", max_freq: float | None = None):
-    """
-    Plots the Fourier frequency magnitude spectrum (linear or dB).
-
-    :param analysis_result: dict, dictionary returned by fourier_frequency_analysis
-    :param title: str, title of the plot
-    :param max_freq: float | None, maximum frequency (Hz) to display on x-axis
-    """
-    freqs = analysis_result["frequencies"]
-    mag = analysis_result["magnitude"]
-    peak_freq = analysis_result.get("peak_frequency_hz", 0.0)
-    centroid = analysis_result.get("spectral_centroid_hz", 0.0)
-
-    if max_freq is not None:
-        mask = freqs <= max_freq
-        freqs = freqs[mask]
-        mag = mag[mask]
-
-    fig, ax = plt.subplots(figsize=(10, 4))
-    ax.plot(freqs, mag, color="b", lw=1, label="Magnitude")
-    ax.axvline(peak_freq, color="r", linestyle="--", alpha=0.7, label=f"Peak: {peak_freq:.1f} Hz")
-    ax.axvline(centroid, color="g", linestyle=":", alpha=0.7, label=f"Centroid: {centroid:.1f} Hz")
-    ax.set_xlabel("Frequency (Hz)")
-    ax.set_ylabel("Magnitude")
-    ax.set_title(title)
-    ax.grid(True, alpha=0.3)
-    ax.legend()
-    plt.tight_layout()
-    plt.show()
-
-def plot_spectrogram(waveform, feature_name, sr=48000, hop_length=512):
-    """
-    Plots spectrogram for the selected audio feature
-
-    :param waveform: np.ndarray, 1D numpy array of audio samples
-    :param feature_name: str, name of the feature to analyze
-    :param sr: int, sample rate in Hz
-    :param hop_length: int, the length between two consecutive frames
-    """
-    # dict containing names of feature extraction functions & their y_axis type
-    FEATURES = {
-        "log_mel": (log_mel, "mel"),
-        "stft": (stft_mag_spectrogram, "mag"),
-        # .....the other features & function names should be added here....
-    }
-
-    function_name, y_axis = FEATURES[feature_name]  #the function to use & y_axis type
-
-    spectrogram = function_name(waveform, sr=sr)
-    plt.figure()
-
-    image = librosa.display.specshow(spectrogram, sr=sr, hop_length=hop_length,
-                             x_axis="time", y_axis=y_axis,
-                             )
-    plt.colorbar(image, format="%+2.0f dB") #tells which colors are high & which are low values
-    plt.title(feature_name)
-
-    plt.show()
-    plt.close()
-
-def play_samples_by_class(df):
-    """
-    Randomly selects and plays back a subset of audio samples for each class in the dataset using sounddevice.
-
-    :param df: pd.DataFrame, dataset DataFrame containing 'class_name', 'subclass_name', 'waveform', 'sr', and 'path'
-    """
-    if df.empty:
-        print("No audio files found to play.")
-        return
-
-    samples_per_class= 3
-    rng = random.Random()
-
-    for class_name, group in df.groupby("class_name", sort=True):
-        n_to_pick = min(samples_per_class, len(group))
-        if n_to_pick < samples_per_class:
-            print(
-                f"[{class_name}] Only {len(group)} sample(s) available; playing {n_to_pick}."
-            )
-
-        sampled_indices = rng.sample(list(group.index), k=n_to_pick)
-        sampled_rows = df.loc[sampled_indices]
-
-        for row in sampled_rows.itertuples():
-            print(f"Playing [{row.class_name} | {row.subclass_name}]: {Path(row.path).name}")
-            sd.play(row.waveform, samplerate=row.sr)
-            sd.wait()
-            time.sleep(0.25)
-
 def create_classification_images(
     df: pd.DataFrame,
     label_maps: set | dict | None = None,
@@ -833,42 +661,3 @@ def create_classification_images(
 
     return None
 
-def load_classification_images(df: pd.DataFrame, save_location: Path | str, image_type: str | Sequence[str] = "all") -> pd.DataFrame:
-    """
-    Loads file paths of classification images generated in a previous run into a copy of the DataFrame.
-
-    :param df: pd.DataFrame containing 'class_name', 'subclass_name', 'path'
-    :param save_location: str | Path, root directory where images were saved
-    :param image_type: str | Sequence[str], feature type to load ('cqt_img', 'mfcc_img', 'stft_img', 'log_mel_img', 'zrc_img', base names, or 'all')
-    :return: pd.DataFrame, copy of df with added ``*_img`` path column(s)
-    """
-    save_dir = Path(save_location)
-    feats = _normalize_image_types(image_type)
-
-    out_df = df.copy()
-    feature_paths = {feat: [] for feat in feats}
-    total_rows = len(df)
-
-    with tqdm(total=total_rows, desc="Loading classification images", unit="record") as pbar:
-        for row in df.itertuples():
-            class_name = str(row.class_name)
-            subclass_name = str(row.subclass_name)
-            subclass_folder = subclass_name.split(":", 1)[1] if ":" in subclass_name else subclass_name
-            audio_stem = Path(row.path).stem
-
-            for feat in feats:
-                base_feat = IMAGE_FEATURE_TO_BASE[feat]
-                img_file = save_dir / class_name / subclass_folder / feat / f"{audio_stem}_{feat}.png"
-                if img_file.exists():
-                    feature_paths[feat].append(str(img_file))
-                else:
-                    legacy_file = save_dir / class_name / subclass_folder / base_feat / f"{audio_stem}_{base_feat}.png"
-                    feature_paths[feat].append(str(legacy_file) if legacy_file.exists() else None)
-
-            pbar.update(1)
-            pbar.set_postfix({"remaining": total_rows - pbar.n})
-
-    for feat in feats:
-        out_df[feat] = feature_paths[feat]
-
-    return out_df

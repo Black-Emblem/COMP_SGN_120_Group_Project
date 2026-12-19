@@ -263,6 +263,6 @@ if __name__ == "__main__":
     two_dimensional_cnn_evaluate_model = True,
     two_dimensional_cnn_predict_samples = True,
     save_two_dimensional_modal_weights = True,
-    dataset_name = "b",
+    dataset_name = "a.b.c",
     data_dir = r"D:/"
     )
