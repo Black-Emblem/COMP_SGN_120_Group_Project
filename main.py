@@ -21,24 +21,18 @@ def _print_predictions(predictions: dict | list[dict]) -> None:
         print(f"  {prefix}{source} -> {item['predicted_label']} [{status}] | top-k: {top_str}")
 
 def two_dimensional_cnn(
-    df: pd.DataFrame,
-    label_map: Mapping[str, Any] | None = None,
-    multi_modal_train_model: bool  = False,
-    multi_modal_evaluate_model: bool  = False,
-    multi_modal_predict_samples: bool  = False,
-    save_multi_modal_weights: bool = False,
+    train_loader,
+    val_loader,
+    test_loader,
+    metadata,
+    two_dimensional_cnn_train_model: bool  = False,
+    load_two_dimensional_cnn_model: bool = False,
+    two_dimensional_cnn_evaluate_model: bool  = False,
+    two_dimensional_cnn_predict_samples: bool  = False,
+    save_two_dimensional_modal_weights: bool = False,
     dataset_output_dir: str | Path = r"artifacts\datasets\b1_train_ice_bus_80_10_10",
-    model_output_dir: str | Path = r"artifacts\models\b1_2d_cnn_log_mel"
+    model_output_dir: str | Path = r"artifacts\models\cnn_2d"
     ):
-
-    train_loader, val_loader, test_loader, metadata = dataset_buider.get_dataloaders(
-        dataset_dir=dataset_output_dir,
-        features="log_mel",
-        label_level="subclass",
-        batch_size=32,
-        standardize=True,
-        add_channel_dim=True,
-    )
 
     cnn_2d = importlib.import_module("2d_cnn")
 
@@ -49,39 +43,43 @@ def two_dimensional_cnn(
         batch_size=32,
     )
 
-    cnn_bundle = cnn_2d.train_model(
-        dataset_dir=dataset_output_dir,
-        model_dir=model_output_dir,
-        config=cnn_cfg,
-        overwrite=True,
-    )
+    if two_dimensional_cnn_train_model == True:
+        cnn_bundle = cnn_2d.train_model(
+            train_loader=train_loader,
+            val_loader=val_loader,
+            metadata=metadata,
+            model_dir=model_output_dir,
+            config=cnn_cfg,
+            overwrite=save_two_dimensional_modal_weights,
+        )
 
-    cnn_eval = cnn_2d.evaluate_model(
-        checkpoint_or_bundle=cnn_bundle,
-        dataset_dir=dataset_output_dir,
-        output_dir=model_output_dir,
-    )
+    if load_two_dimensional_cnn_model == True:
+        cnn_bundle = cnn_2d.load_model(
+            checkpoint_path=r"artifacts\models\cnn_2d\best_model.pt",
+            device=None,  # "cuda", "cpu", or None for auto-detect
+        )
+
+    if two_dimensional_cnn_evaluate_model == True:
+        cnn_eval = cnn_2d.evaluate_model(
+            checkpoint_or_bundle=cnn_bundle,
+            test_loader=test_loader,
+            output_dir=model_output_dir,
+        )
 
 
 def multi_modal(
-    df: pd.DataFrame,
-    label_map: Mapping[str, Any] | None = None,
-    two_dimensional_cnn_train_model: bool  = False,
-    two_dimensional_cnn_evaluate_model: bool  = False,
-    two_dimensional_cnn_predict_samples: bool  = False,
-    save_two_dimensional_modal_weights: bool = False,
+    train_loader,
+    val_loader,
+    test_loader,
+    metadata,
+    multi_modal_train_model: bool  = False,
+    load_multi_modal_model: bool = False,
+    multi_modal_evaluate_model: bool  = False,
+    multi_modal_predict_samples: bool  = False,
+    save_multi_modal_weights: bool = False,
     dataset_output_dir: str | Path = r"artifacts\datasets\b1_train_ice_bus_80_10_10",
     model_output_dir: str | Path = r"artifacts\models\multi_modal"
     ):
-
-    train_loader, val_loader, test_loader, metadata = dataset_buider.get_dataloaders(
-        dataset_dir=dataset_output_dir,
-        features=("log_mel", "mfcc", "cqt", "waveform"),
-        label_level="subclass",
-        batch_size=32,
-        standardize=True,
-        add_channel_dim=True,
-    )
 
     mm_cfg = multi_modal.MultiModalConfig(
         features=("log_mel", "mfcc", "cqt", "waveform"),
@@ -90,18 +88,28 @@ def multi_modal(
         batch_size=32,
     )
 
-    mm_bundle = multi_modal.train_model(
-        dataset_dir=dataset_output_dir,
-        model_dir=r"artifacts\models\multi_modal",
-        config=mm_cfg,
-        overwrite=True,
-    )
+    if multi_modal_train_model == True:
+        mm_bundle = multi_modal.train_model(
+            train_loader=train_loader,
+            val_loader=val_loader,
+            metadata=metadata,
+            model_dir=model_output_dir,
+            config=mm_cfg,
+            overwrite=save_multi_modal_weights,
+        )
 
-    mm_eval = multi_modal.evaluate_model(
-        checkpoint_or_bundle=mm_bundle,
-        dataset_dir=dataset_output_dir,
-        output_dir=r"artifacts\models\multi_modal",
-    )
+    if load_multi_modal_model == True:
+        mm_bundle = multi_modal.load_model(
+            checkpoint_path=r"artifacts\models\multi_modal\best_model.pt",
+            device=None, # "cuda", "cpu", or None for auto-detect
+        )
+
+    if multi_modal_evaluate_model == True:
+        mm_eval = multi_modal.evaluate_model(
+            checkpoint_or_bundle=mm_bundle,
+            test_loader=test_loader,
+            output_dir=model_output_dir,
+        )
 
 def main(
     load_df: bool = True,
@@ -156,13 +164,16 @@ def main(
     if generate_dataset == True:
         dataset_buider.split_by_subclass(df)
         train_df, val_df, test_df, split_counts = dataset_buider.split_by_subclass(df)
+        total_samples, classes, class_counts, class_to_idx, subclasses, subclass_counts, subclass_to_idx, hierarchy, extracted_features, extracted_images, feature_counts = dataset_buider.analyse_df_and_label_map(df, label_map, print_analyses=False)
+
         if save_generated_dataset == True:
-            total_samples, classes, class_counts, class_to_idx, subclasses, subclass_counts, subclass_to_idx, hierarchy, extracted_features, extracted_images, feature_counts = dataset_buider.analyse_df_and_label_map(df, label_map, print_analyses = False)
             dataset_name = dataset_buider.save_datasets(train_df, val_df, test_df, split_counts, label_map, total_samples, classes, class_counts, class_to_idx, subclasses, subclass_counts, subclass_to_idx, hierarchy, extracted_features, extracted_images, feature_counts, dataset_name)
 
     if load_generated_dataset == True:
         dataset_cache = dataset_buider.load_datasets(dataset_name)
         print (dataset_cache)
+
+
 
     features_to_build = (
         "log_mel",
@@ -194,6 +205,16 @@ def main(
         overwrite= True,
     )
     print("Model_dataset Created and saved at: ", dataset_path)
+
+    multi_modal_train_model: bool  = False,
+    multi_modal_evaluate_model: bool  = False,
+    multi_modal_predict_samples: bool  = False,
+    save_multi_modal_weights: bool = False,
+
+    two_dimensional_cnn_train_model= True,
+    two_dimensional_cnn_evaluate_model = True,
+    two_dimensional_cnn_predict_samples = True,
+    save_two_dimensional_modal_weights = True,
 
 if __name__ == "__main__":
     """
