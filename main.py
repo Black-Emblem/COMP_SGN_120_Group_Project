@@ -367,7 +367,7 @@ if __name__ == "__main__":
     two_dimensional_cnn_evaluate_model = True,
     two_dimensional_cnn_predict_samples = True,
     save_two_dimensional_modal_weights = True,
-    dataset_name = "c",
+    dataset_name = "b",
     dataset_name_b = "a.b.c_19-44-03_datasets.pkl",
     data_dir = r"D:/",
     two_dimensional_cnn_model_label_level = "class",  # "class", "subclass", or "target"

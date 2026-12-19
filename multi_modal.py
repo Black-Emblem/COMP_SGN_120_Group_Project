@@ -67,7 +67,7 @@ class MultiModalConfig:
     num_freq_masks: int = 2
     num_time_masks: int = 2
     use_amp: bool = True
-    early_stopping_patience: int = 50
+    early_stopping_patience: int = 20
     confidence_threshold: float = 0.70
     sample_rate: int = 48000
     duration_sec: float = 6.0

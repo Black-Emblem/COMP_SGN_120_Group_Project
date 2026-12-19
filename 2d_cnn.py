@@ -61,7 +61,7 @@ class CNN2DConfig:
     time_mask_param: int = 40
     num_freq_masks: int = 2
     num_time_masks: int = 2
-    early_stopping_patience: int = 50
+    early_stopping_patience: int = 20
     early_stopping_metric: str = "val_loss"
     use_amp: bool = True
     confidence_threshold: float = 0.70
