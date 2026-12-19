@@ -235,8 +235,7 @@ class _SpectrogramEncoder2D(nn.Module):
         return self.proj(pooled)
 
 
-class _ImageStackEncoder2D(_SpectrogramEncoder2D):
-    """2D CNN encoder for channel-stacked ``*_img`` spectrogram images."""
+_ImageStackEncoder2D = _SpectrogramEncoder2D
 
 
 class _ConvBlock1D(nn.Module):
