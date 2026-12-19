@@ -53,7 +53,7 @@ class MultiModalConfig:
     dropout: float = 0.35
     modality_dropout: float = 0.10
     batch_size: int = 32
-    epochs: int = 40
+    epochs: int = 500
     learning_rate: float = 1e-3
     weight_decay: float = 1e-4
     label_smoothing: float = 0.05

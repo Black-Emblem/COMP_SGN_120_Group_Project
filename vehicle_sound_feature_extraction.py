@@ -660,4 +660,3 @@ def create_classification_images(
         return out_df
 
     return None
-

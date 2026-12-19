@@ -45,21 +45,22 @@ import vehicle_sound_feature_extraction as vsfe
 class CNN2DConfig:
     feature: str = "log_mel"
     label_level: str = "target"
-    use_deltas: bool = False
+    use_deltas: bool = True
     channels: tuple[int, ...] = (32, 64, 128, 256)
     dropout: float = 0.35
     batch_size: int = 32
-    epochs: int = 40
+    epochs: int = 100
     learning_rate: float = 1e-3
     weight_decay: float = 1e-4
     label_smoothing: float = 0.05
+    mixup_alpha: float = 0.3
     use_class_weights: bool = True
     use_spec_augment: bool = True
     freq_mask_param: int = 8
     time_mask_param: int = 40
     num_freq_masks: int = 2
     num_time_masks: int = 2
-    early_stopping_patience: int = 8
+    early_stopping_patience: int = 15
     confidence_threshold: float = 0.70
     sample_rate: int = 48000
     duration_sec: float = 6.0
@@ -74,24 +75,52 @@ class CNN2DConfig:
         return cls(**filtered)
 
 
+class _SEBlock2D(nn.Module):
+    def __init__(self, channels: int, reduction: int = 8) -> None:
+        super().__init__()
+        hidden = max(4, channels // reduction)
+        self.fc1 = nn.Conv2d(channels, hidden, kernel_size=1)
+        self.act = nn.SiLU(inplace=True)
+        self.fc2 = nn.Conv2d(hidden, channels, kernel_size=1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        scale = F.adaptive_avg_pool2d(x, 1)
+        scale = torch.sigmoid(self.fc2(self.act(self.fc1(scale))))
+        return x * scale
+
+
 class _ConvBlock2D(nn.Module):
     def __init__(self, in_ch: int, out_ch: int) -> None:
         super().__init__()
-        self.conv = nn.Conv2d(in_ch, out_ch, kernel_size=3, padding=1, bias=False)
-        self.bn = nn.BatchNorm2d(out_ch)
-        self.relu = nn.ReLU(inplace=True)
+        self.conv1 = nn.Conv2d(in_ch, out_ch, kernel_size=3, padding=1, bias=False)
+        self.bn1 = nn.BatchNorm2d(out_ch)
+        self.act = nn.SiLU(inplace=True)
+        self.conv2 = nn.Conv2d(out_ch, out_ch, kernel_size=3, padding=1, bias=False)
+        self.bn2 = nn.BatchNorm2d(out_ch)
+        self.se = _SEBlock2D(out_ch)
+        self.shortcut = (
+            nn.Sequential(
+                nn.Conv2d(in_ch, out_ch, kernel_size=1, bias=False),
+                nn.BatchNorm2d(out_ch),
+            )
+            if in_ch != out_ch
+            else nn.Identity()
+        )
         self.pool = nn.MaxPool2d(kernel_size=2, stride=2)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.relu(self.bn(self.conv(x)))
-        h, w = x.size(2), x.size(3)
+        residual = self.shortcut(x)
+        out = self.act(self.bn1(self.conv1(x)))
+        out = self.se(self.bn2(self.conv2(out)))
+        out = self.act(out + residual)
+        h, w = out.size(2), out.size(3)
         if h >= 2 and w >= 2:
-            return self.pool(x)
+            return self.pool(out)
         if w >= 2:
-            return F.max_pool2d(x, kernel_size=(1, 2), stride=(1, 2))
+            return F.max_pool2d(out, kernel_size=(1, 2), stride=(1, 2))
         if h >= 2:
-            return F.max_pool2d(x, kernel_size=(2, 1), stride=(2, 1))
-        return x
+            return F.max_pool2d(out, kernel_size=(2, 1), stride=(2, 1))
+        return out
 
 
 class AudioCNN2D(nn.Module):
@@ -408,10 +437,12 @@ def train_model(
             lr=float(cfg.learning_rate),
             weight_decay=float(cfg.weight_decay),
         )
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer,
-            T_max=max(1, int(cfg.epochs)),
-            eta_min=float(cfg.learning_rate) * 0.01,
+            mode="max",
+            factor=0.5,
+            patience=4,
+            min_lr=1e-6,
         )
 
         monitor_loader = val_loader
@@ -463,8 +494,15 @@ def train_model(
                     )
 
                 optimizer.zero_grad(set_to_none=True)
-                logits = model(xb)
-                loss = train_criterion(logits, yb)
+                if cfg.mixup_alpha > 0.0 and xb.size(0) > 1:
+                    lam = float(np.random.beta(cfg.mixup_alpha, cfg.mixup_alpha))
+                    perm = torch.randperm(xb.size(0), device=dev)
+                    mixed_xb = lam * xb + (1.0 - lam) * xb[perm]
+                    logits = model(mixed_xb)
+                    loss = lam * train_criterion(logits, yb) + (1.0 - lam) * train_criterion(logits, yb[perm])
+                else:
+                    logits = model(xb)
+                    loss = train_criterion(logits, yb)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=5.0)
                 optimizer.step()
@@ -474,7 +512,6 @@ def train_model(
                 correct += int((logits.argmax(dim=1) == yb).sum().item())
                 total += batch_n
 
-            scheduler.step()
             train_loss = running_loss / max(1, total)
             train_acc = correct / max(1, total)
 
@@ -484,6 +521,7 @@ def train_model(
             val_true = val_labels.numpy()
             val_acc = float(accuracy_score(val_true, val_preds))
             val_macro_f1 = float(f1_score(val_true, val_preds, average="macro", zero_division=0))
+            scheduler.step(val_macro_f1)
             lr_now = float(optimizer.param_groups[0]["lr"])
 
             history.append(
@@ -533,6 +571,24 @@ def train_model(
         model.eval()
 
         temperature = 1.0
+        if val_loader is not None:
+            cal_logits, cal_labels = _collect_logits(
+                model, val_loader, dev, use_deltas=cfg.use_deltas, feature=cfg.feature
+            )
+            cal_logits_dev = cal_logits.to(dev)
+            cal_labels_dev = cal_labels.to(dev)
+            log_temp = torch.zeros(1, device=dev, requires_grad=True)
+            temp_opt = torch.optim.LBFGS([log_temp], lr=0.1, max_iter=50)
+
+            def _eval_temp() -> torch.Tensor:
+                temp_opt.zero_grad()
+                temp = torch.exp(log_temp).clamp(min=0.05, max=10.0)
+                loss = eval_criterion(cal_logits_dev / temp, cal_labels_dev)
+                loss.backward()
+                return loss
+
+            temp_opt.step(_eval_temp)
+            temperature = float(torch.exp(log_temp).clamp(min=0.05, max=10.0).item())
         metrics_summary = {
             "best_epoch": int(best_epoch),
             "best_val_macro_f1": float(best_val_macro_f1),
