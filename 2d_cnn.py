@@ -384,16 +384,28 @@ class _FilteredRemappedDataset(torch.utils.data.Dataset):
 
 def _filter_dataloader_by_classes(
     loader: torch.utils.data.DataLoader | None,
-    old_label_to_idx: dict[str, int],
+    metadata: dict,
+    target_label_level: str,
     selected_classes: list[str],
     shuffle: bool,
 ) -> torch.utils.data.DataLoader | None:
     if loader is None:
         return None
-    old_to_new_idx = {
-        int(old_label_to_idx[cls_name]): new_idx
-        for new_idx, cls_name in enumerate(selected_classes)
-    }
+    ds_label_level = getattr(loader.dataset, "label_level", None) or metadata.get("label_level", "subclass")
+    _, ds_label_to_idx, ds_idx_to_label = dataset_buider.get_label_mapping(metadata, ds_label_level)
+    target_to_new_idx = {cls_name: new_idx for new_idx, cls_name in enumerate(selected_classes)}
+
+    old_to_new_idx: dict[int, int] = {}
+    for old_idx, old_name in ds_idx_to_label.items():
+        if ds_label_level == target_label_level:
+            target_name = old_name
+        elif target_label_level == "class" and ds_label_level in ("subclass", "target"):
+            target_name = old_name.split(":", 1)[0]
+        else:
+            target_name = old_name
+        if target_name in target_to_new_idx:
+            old_to_new_idx[int(old_idx)] = target_to_new_idx[target_name]
+
     raw_labels = np.asarray(loader.dataset.labels, dtype=np.int64)
     keep_indices = [i for i, lbl in enumerate(raw_labels) if int(lbl) in old_to_new_idx]
     if not keep_indices:
@@ -475,15 +487,18 @@ def train_model(
                     f"Unknown selected_classes for label_level='{cfg.label_level}': {missing}. "
                     f"Available: {target_classes}"
                 )
-            train_loader = _filter_dataloader_by_classes(
-                train_loader, label_to_idx, selected, shuffle=True
-            )
-            val_loader = _filter_dataloader_by_classes(
-                val_loader, label_to_idx, selected, shuffle=False
-            )
             target_classes = selected
             label_to_idx = {c: i for i, c in enumerate(selected)}
             idx_to_label = {i: c for i, c in enumerate(selected)}
+
+        ds_label_level = getattr(train_loader.dataset, "label_level", None) or metadata.get("label_level", "subclass")
+        if cfg.selected_classes is not None or ds_label_level != cfg.label_level:
+            train_loader = _filter_dataloader_by_classes(
+                train_loader, metadata, cfg.label_level, target_classes, shuffle=True
+            )
+            val_loader = _filter_dataloader_by_classes(
+                val_loader, metadata, cfg.label_level, target_classes, shuffle=False
+            )
 
         num_classes = len(target_classes)
         if num_classes < 2:
@@ -831,13 +846,13 @@ def evaluate_model(
     idx_to_label: dict[int, str] = bundle["idx_to_label"]
     temperature: float = float(bundle["temperature"])
 
-    if cfg.selected_classes is not None and hasattr(test_loader.dataset, "metadata"):
-        _, old_label_to_idx, _ = dataset_buider.get_label_mapping(
-            test_loader.dataset.metadata, label_level
-        )
-        test_loader = _filter_dataloader_by_classes(
-            test_loader, old_label_to_idx, target_classes, shuffle=False
-        )
+    if hasattr(test_loader.dataset, "metadata"):
+        ds_meta = test_loader.dataset.metadata
+        ds_label_level = getattr(test_loader.dataset, "label_level", None) or ds_meta.get("label_level", "subclass")
+        if cfg.selected_classes is not None or ds_label_level != label_level:
+            test_loader = _filter_dataloader_by_classes(
+                test_loader, ds_meta, label_level, target_classes, shuffle=False
+            )
 
     logits, labels = _collect_logits(bundle["model"], test_loader, dev, use_deltas=cfg.use_deltas, feature=cfg.feature)
 

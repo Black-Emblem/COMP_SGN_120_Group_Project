@@ -146,14 +146,27 @@ def two_dimensional_cnn(
 
     if two_dimensional_cnn_predict_samples == True:
         if test_df is not None and not test_df.empty:
-            sample_indices = list(range(min(15, len(test_df))))
-            cnn_preds = cnn_2d.predict_from_dataframe(
-                df=test_df,
-                checkpoint_or_bundle=cnn_bundle,
-                indices=sample_indices,
-                top_k=3,
-            )
-            print_predictions(cnn_preds)
+            pred_df = test_df
+            if selected_classes is not None:
+                if label_level == "class" and "class_name" in pred_df.columns:
+                    pred_df = pred_df[pred_df["class_name"].isin(selected_classes)].reset_index(drop=True)
+                elif label_level == "subclass" and "subclass_name" in pred_df.columns:
+                    pred_df = pred_df[pred_df["subclass_name"].isin(selected_classes)].reset_index(drop=True)
+                elif label_level == "target":
+                    col = "subclass_name" if "subclass_name" in pred_df.columns and pred_df["subclass_name"].isin(selected_classes).any() else "class_name"
+                    if col in pred_df.columns:
+                        pred_df = pred_df[pred_df[col].isin(selected_classes)].reset_index(drop=True)
+            if pred_df.empty:
+                print("Skipping 2D CNN sample prediction: no samples match selected_classes.")
+            else:
+                sample_indices = list(range(min(15, len(pred_df))))
+                cnn_preds = cnn_2d.predict_from_dataframe(
+                    df=pred_df,
+                    checkpoint_or_bundle=cnn_bundle,
+                    indices=sample_indices,
+                    top_k=3,
+                )
+                print_predictions(cnn_preds)
         else:
             print("Skipping 2D CNN sample prediction: test_df is not available.")
 
@@ -207,14 +220,27 @@ def multi_modal_a(
 
     if multi_modal_predict_samples == True:
         if test_df is not None and not test_df.empty:
-            sample_indices = list(range(min(15, len(test_df))))
-            mm_preds = multi_modal.predict_from_dataframe(
-                df=test_df,
-                checkpoint_or_bundle=mm_bundle,
-                indices=sample_indices,
-                top_k=3,
-            )
-            print_predictions(mm_preds)
+            pred_df = test_df
+            if selected_classes is not None:
+                if label_level == "class" and "class_name" in pred_df.columns:
+                    pred_df = pred_df[pred_df["class_name"].isin(selected_classes)].reset_index(drop=True)
+                elif label_level == "subclass" and "subclass_name" in pred_df.columns:
+                    pred_df = pred_df[pred_df["subclass_name"].isin(selected_classes)].reset_index(drop=True)
+                elif label_level == "target":
+                    col = "subclass_name" if "subclass_name" in pred_df.columns and pred_df["subclass_name"].isin(selected_classes).any() else "class_name"
+                    if col in pred_df.columns:
+                        pred_df = pred_df[pred_df[col].isin(selected_classes)].reset_index(drop=True)
+            if pred_df.empty:
+                print("Skipping Multi-Modal sample prediction: no samples match selected_classes.")
+            else:
+                sample_indices = list(range(min(15, len(pred_df))))
+                mm_preds = multi_modal.predict_from_dataframe(
+                    df=pred_df,
+                    checkpoint_or_bundle=mm_bundle,
+                    indices=sample_indices,
+                    top_k=3,
+                )
+                print_predictions(mm_preds)
         else:
             print("Skipping Multi-Modal sample prediction: test_df is not available.")
 

@@ -404,6 +404,7 @@ class InMemoryAudioDataset(Dataset):
         add_channel_dim: bool = True,
     ) -> None:
         self.metadata = metadata
+        self.label_level = label_level
         self.norm_stats = norm_stats
         self.standardize = standardize
         self.add_channel_dim = add_channel_dim
