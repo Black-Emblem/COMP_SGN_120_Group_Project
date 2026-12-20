@@ -299,8 +299,6 @@ def main(
         df, label_map = dataset_buider.load_cache(dataset_name)
         dataset_buider.analyse_df_and_label_map(df, label_map)
 
-    dataset_buider.analyse_df_and_label_map(df, label_map)
-
     if generate_dataset == True:
         train_df, val_df, test_df, split_counts, train_loader, val_loader, test_loader, metadata = dataset_buider.split_by_subclass(df)
         total_samples, classes, class_counts, class_to_idx, subclasses, subclass_counts, subclass_to_idx, hierarchy, extracted_features, extracted_images, feature_counts = dataset_buider.analyse_df_and_label_map(df, label_map, print_analyses=False)
