@@ -1,0 +1,269 @@
+Loading WAV files: 100%|██████████| 8506/8506 [01:17<00:00, 109.62record/s, remaining=0]
+Computing CQT: 100%|██████████| 8506/8506 [04:17<00:00, 33.07record/s, remaining=0]
+Computing MFCCs: 100%|██████████| 8506/8506 [01:44<00:00, 81.57record/s, remaining=0]
+Computing STFT: 100%|██████████| 8506/8506 [03:34<00:00, 39.62record/s, remaining=0]
+Computing Log-mel: 100%|██████████| 8506/8506 [01:55<00:00, 73.61record/s, remaining=0]
+Computing ZCR: 100%|██████████| 8506/8506 [00:40<00:00, 209.35record/s, remaining=0]
+Computing Fourier frequency analysis: 100%|██████████| 8506/8506 [00:09<00:00, 940.69record/s, remaining=0]
+Creating classification images: 100%|██████████| 8506/8506 [00:41<00:00, 204.37record/s, remaining=0]
+=== Dataset Analysis ===
+Total samples: 8506
+
+=== Classes (8) ===
+  Airplane [idx=0]: 606 samples (7.1%)
+  Bicycles [idx=1]: 556 samples (6.5%)
+  Bus [idx=2]: 3799 samples (44.7%)
+  Car [idx=3]: 207 samples (2.4%)
+  Helicopter [idx=4]: 318 samples (3.7%)
+  Motorcycle [idx=5]: 484 samples (5.7%)
+  Train [idx=6]: 2297 samples (27.0%)
+  Truck [idx=7]: 239 samples (2.8%)
+
+=== Subclasses (8) ===
+  Airplane:Normal [idx=0]: 606 samples (7.1%)
+  Bicycles:Normal [idx=1]: 556 samples (6.5%)
+  Bus:Normal [idx=2]: 3799 samples (44.7%)
+  Car:Internal Combustion [idx=3]: 207 samples (2.4%)
+  Helicopter:Normal [idx=4]: 318 samples (3.7%)
+  Motorcycle:Normal [idx=5]: 484 samples (5.7%)
+  Train:Overground [idx=6]: 2297 samples (27.0%)
+  Truck:Normal [idx=7]: 239 samples (2.8%)
+
+=== Hierarchy Breakdown ===
+  Airplane (606 samples)
+    |-- Normal [idx=0]: 606 samples
+  Bicycles (556 samples)
+    |-- Normal [idx=1]: 556 samples
+  Bus (3799 samples)
+    |-- Normal [idx=2]: 3799 samples
+  Car (207 samples)
+    |-- Internal Combustion [idx=3]: 207 samples
+  Helicopter (318 samples)
+    |-- Normal [idx=4]: 318 samples
+  Motorcycle (484 samples)
+    |-- Normal [idx=5]: 484 samples
+  Train (2297 samples)
+    |-- Overground [idx=6]: 2297 samples
+  Truck (239 samples)
+    |-- Normal [idx=7]: 239 samples
+
+=== Extracted Features (13) ===
+  - waveform: 8506/8506 samples (100.0%), shape=[288000], dtype=float32
+  - cqt: 8506/8506 samples (100.0%), shape=[84, 563], dtype=float32
+  - mfcc: 8506/8506 samples (100.0%), shape=[20, 563], dtype=float32
+  - stft: 8506/8506 samples (100.0%), shape=[2049, 563], dtype=float32
+  - log_mel: 8506/8506 samples (100.0%), shape=[64, 563], dtype=float32
+  - zrc: 8506/8506 samples (100.0%), shape=[1, 563], dtype=float32
+  - f_frequencies: 8506/8506 samples (100.0%), shape=[2049], dtype=float32
+  - f_magnitude: 8506/8506 samples (100.0%), shape=[2049], dtype=float32
+  - f_magnitude_db: 8506/8506 samples (100.0%), shape=[2049], dtype=float32
+  - f_peak_frequency_hz: 8506/8506 samples (100.0%), shape=[], dtype=float
+  - f_spectral_centroid_hz: 8506/8506 samples (100.0%), shape=[], dtype=float
+  - f_spectral_spread_hz: 8506/8506 samples (100.0%), shape=[], dtype=float
+  - f_spectral_rolloff_hz: 8506/8506 samples (100.0%), shape=[], dtype=float
+
+=== Extracted Images (5) ===
+  - cqt_img: 8506/8506 samples (100.0%), format=file_path
+  - mfcc_img: 8506/8506 samples (100.0%), format=file_path
+  - stft_img: 8506/8506 samples (100.0%), format=file_path
+  - log_mel_img: 8506/8506 samples (100.0%), format=file_path
+  - zrc_img: 8506/8506 samples (100.0%), format=file_path
+Started shaving df at location:  artifacts\cache\c_df_cache.pkl
+Cached df saved
+Started saving datasets at location:  artifacts\datasets\c_04-01-54_datasets.pkl
+Cached datasets saved with name:  c_04-01-54_datasets.pkl
+Model dataset saved at:  c_04-01-54_datasets.pkl
+
+=== Training Device & Capability Report ===
+Device (both models): cuda - NVIDIA GeForce RTX 5060 Ti (15.9 GB VRAM, CC 12.0)
+  - 2D CNN:      PARTIAL capability (no AMP (FP32 only), pin_memory=False, num_workers=0, cudnn.benchmark=False)
+  - Multi-Modal: PARTIAL capability (pin_memory=False, num_workers=0, cudnn.benchmark=False)
+===========================================
+
+Training AudioCNN2D on cuda | feature='log_mel' (shape=(64, 563), in_channels=3, use_deltas=True) | classes=3 (['Train', 'Bus', 'Car']) | samples: train=5041, val=631 | batch_size=32, epochs=500
+Epoch 001/500 | train_loss=0.7247 train_acc=0.6890 | val_loss=0.1705 val_acc=0.9572 val_macro_f1=0.8294
+Epoch 002/500 | train_loss=0.5230 train_acc=0.7272 | val_loss=0.1030 val_acc=0.9826 val_macro_f1=0.9254
+Epoch 003/500 | train_loss=0.5037 train_acc=0.7713 | val_loss=0.0938 val_acc=0.9873 val_macro_f1=0.9354
+Epoch 004/500 | train_loss=0.4600 train_acc=0.7594 | val_loss=0.1512 val_acc=0.9889 val_macro_f1=0.9639
+Epoch 005/500 | train_loss=0.4769 train_acc=0.7268 | val_loss=0.1165 val_acc=0.9905 val_macro_f1=0.9854
+Epoch 006/500 | train_loss=0.4657 train_acc=0.7457 | val_loss=0.1168 val_acc=0.9952 val_macro_f1=0.9888
+Epoch 007/500 | train_loss=0.4640 train_acc=0.7449 | val_loss=0.1021 val_acc=0.9921 val_macro_f1=0.9865
+Epoch 008/500 | train_loss=0.4699 train_acc=0.7558 | val_loss=0.1431 val_acc=0.9921 val_macro_f1=0.9792
+Epoch 009/500 | train_loss=0.4419 train_acc=0.7750 | val_loss=0.1082 val_acc=0.9952 val_macro_f1=0.9888
+Epoch 010/500 | train_loss=0.4399 train_acc=0.7665 | val_loss=0.1280 val_acc=0.9984 val_macro_f1=0.9988
+Epoch 011/500 | train_loss=0.4086 train_acc=0.7348 | val_loss=0.1047 val_acc=0.9937 val_macro_f1=0.9954
+Epoch 012/500 | train_loss=0.4453 train_acc=0.7614 | val_loss=0.1048 val_acc=0.9921 val_macro_f1=0.9795
+Epoch 013/500 | train_loss=0.4331 train_acc=0.7963 | val_loss=0.0959 val_acc=0.9905 val_macro_f1=0.9727
+Epoch 014/500 | train_loss=0.4244 train_acc=0.7479 | val_loss=0.1117 val_acc=0.9968 val_macro_f1=0.9977
+Epoch 015/500 | train_loss=0.4333 train_acc=0.7185 | val_loss=0.0896 val_acc=0.9968 val_macro_f1=0.9977
+Epoch 016/500 | train_loss=0.4036 train_acc=0.7403 | val_loss=0.1016 val_acc=0.9952 val_macro_f1=0.9965
+Epoch 017/500 | train_loss=0.4220 train_acc=0.7667 | val_loss=0.0988 val_acc=0.9952 val_macro_f1=0.9965
+Epoch 018/500 | train_loss=0.4086 train_acc=0.7653 | val_loss=0.0944 val_acc=0.9937 val_macro_f1=0.9877
+Epoch 019/500 | train_loss=0.4166 train_acc=0.7574 | val_loss=0.0928 val_acc=0.9952 val_macro_f1=0.9818
+Epoch 020/500 | train_loss=0.4113 train_acc=0.7372 | val_loss=0.1149 val_acc=0.9937 val_macro_f1=0.9877
+Epoch 021/500 | train_loss=0.4237 train_acc=0.7508 | val_loss=0.0929 val_acc=0.9952 val_macro_f1=0.9888
+Epoch 022/500 | train_loss=0.4332 train_acc=0.7576 | val_loss=0.1025 val_acc=0.9937 val_macro_f1=0.9806
+Epoch 023/500 | train_loss=0.4085 train_acc=0.7504 | val_loss=0.1063 val_acc=0.9937 val_macro_f1=0.9877
+Epoch 024/500 | train_loss=0.4219 train_acc=0.7459 | val_loss=0.0956 val_acc=0.9952 val_macro_f1=0.9888
+Epoch 025/500 | train_loss=0.4399 train_acc=0.7637 | val_loss=0.0884 val_acc=0.9968 val_macro_f1=0.9977
+Epoch 026/500 | train_loss=0.4056 train_acc=0.7497 | val_loss=0.0843 val_acc=0.9968 val_macro_f1=0.9977
+Epoch 027/500 | train_loss=0.4058 train_acc=0.7409 | val_loss=0.1021 val_acc=0.9952 val_macro_f1=0.9888
+Epoch 028/500 | train_loss=0.4157 train_acc=0.7346 | val_loss=0.1046 val_acc=0.9937 val_macro_f1=0.9877
+Epoch 029/500 | train_loss=0.3975 train_acc=0.7881 | val_loss=0.1047 val_acc=0.9952 val_macro_f1=0.9888
+Epoch 030/500 | train_loss=0.4227 train_acc=0.7606 | val_loss=0.1031 val_acc=0.9952 val_macro_f1=0.9888
+Epoch 031/500 | train_loss=0.4297 train_acc=0.7310 | val_loss=0.1104 val_acc=0.9937 val_macro_f1=0.9877
+Epoch 032/500 | train_loss=0.4143 train_acc=0.7784 | val_loss=0.1002 val_acc=0.9968 val_macro_f1=0.9977
+Epoch 033/500 | train_loss=0.4081 train_acc=0.7524 | val_loss=0.1046 val_acc=0.9937 val_macro_f1=0.9877
+Epoch 034/500 | train_loss=0.4103 train_acc=0.7358 | val_loss=0.1014 val_acc=0.9968 val_macro_f1=0.9977
+Epoch 035/500 | train_loss=0.4039 train_acc=0.7945 | val_loss=0.1133 val_acc=0.9968 val_macro_f1=0.9977
+Epoch 036/500 | train_loss=0.4232 train_acc=0.7760 | val_loss=0.1002 val_acc=0.9952 val_macro_f1=0.9888
+Epoch 037/500 | train_loss=0.4110 train_acc=0.7719 | val_loss=0.0952 val_acc=0.9968 val_macro_f1=0.9977
+Epoch 038/500 | train_loss=0.4176 train_acc=0.7471 | val_loss=0.0929 val_acc=0.9968 val_macro_f1=0.9977
+Epoch 039/500 | train_loss=0.4207 train_acc=0.7618 | val_loss=0.0937 val_acc=0.9968 val_macro_f1=0.9977
+Epoch 040/500 | train_loss=0.4077 train_acc=0.7132 | val_loss=0.0943 val_acc=0.9968 val_macro_f1=0.9977
+Epoch 041/500 | train_loss=0.4186 train_acc=0.7600 | val_loss=0.0992 val_acc=0.9968 val_macro_f1=0.9977
+Early stopping triggered at epoch 41 (best epoch=26, best val_macro_f1=0.9977).
+Saved best model to 'artifacts\models\c\cnn_2d\best_model.pt' (best_epoch=26, val_macro_f1=0.9977).
+
+Test Evaluation (631 samples, T=0.353):
+  Accuracy          : 0.9984
+  Balanced Accuracy : 0.9986
+  Macro F1          : 0.9915
+  Weighted F1       : 0.9984
+  Mean Conf (ok/err): 0.9984 / 0.6623
+  Low Conf Rate     : 0.0016 (< 0.70)
+
+              precision    recall  f1-score   support
+
+       Train       1.00      1.00      1.00       230
+         Bus       1.00      1.00      1.00       380
+         Car       0.95      1.00      0.98        21
+
+    accuracy                           1.00       631
+   macro avg       0.98      1.00      0.99       631
+weighted avg       1.00      1.00      1.00       631
+
+
+Sample Predictions (15 clip(s)):
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix1780__final-vehicle-sounds_train_set.wav -> Train [CONFIDENT] | top-k: Train (99.9%), Car (0.1%), Bus (0.0%)
+  [true=Bus:Normal] D:\c\Bus\Normal\bus_mix3993__final-vehicle-sounds_train_set.wav -> Bus [CONFIDENT] | top-k: Bus (99.9%), Car (0.1%), Train (0.0%)
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix1620__final-vehicle-sounds_test_set.wav -> Train [CONFIDENT] | top-k: Train (99.8%), Car (0.1%), Bus (0.1%)
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix773__final-vehicle-sounds_train_set.wav -> Train [CONFIDENT] | top-k: Train (99.8%), Bus (0.2%), Car (0.1%)
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix564__final-vehicle-sounds_test_set.wav -> Bus [CONFIDENT] | top-k: Bus (98.9%), Car (0.8%), Train (0.3%)
+  [true=Bus:Normal] D:\c\Bus\Normal\bus_mix97__final-vehicle-sounds_train_set.wav -> Bus [CONFIDENT] | top-k: Bus (99.9%), Car (0.1%), Train (0.0%)
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix1036__final-vehicle-sounds_train_set.wav -> Train [CONFIDENT] | top-k: Train (99.7%), Bus (0.2%), Car (0.1%)
+  [true=Bus:Normal] D:\c\Bus\Normal\bus_mix156__final-vehicle-sounds_test_set.wav -> Bus [CONFIDENT] | top-k: Bus (100.0%), Car (0.0%), Train (0.0%)
+  [true=Bus:Normal] D:\c\Bus\Normal\bus_mix3325__final-vehicle-sounds_train_set.wav -> Bus [CONFIDENT] | top-k: Bus (99.9%), Car (0.1%), Train (0.0%)
+  [true=Car:Internal Combustion] D:\c\Car\Internal Combustion\Cars_mix53__final-vehicle-sounds_train_set.wav -> Car [CONFIDENT] | top-k: Car (94.2%), Bus (5.5%), Train (0.3%)
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix1297__final-vehicle-sounds_train_set.wav -> Train [CONFIDENT] | top-k: Train (99.9%), Car (0.1%), Bus (0.0%)
+  [true=Bus:Normal] D:\c\Bus\Normal\bus_mix2161__final-vehicle-sounds_train_set.wav -> Bus [CONFIDENT] | top-k: Bus (100.0%), Car (0.0%), Train (0.0%)
+  [true=Bus:Normal] D:\c\Bus\Normal\bus_mix3642__final-vehicle-sounds_train_set.wav -> Bus [CONFIDENT] | top-k: Bus (100.0%), Car (0.0%), Train (0.0%)
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix1850__final-vehicle-sounds_train_set.wav -> Train [CONFIDENT] | top-k: Train (99.9%), Car (0.1%), Bus (0.0%)
+  [true=Bus:Normal] D:\c\Bus\Normal\bus_mix2800__final-vehicle-sounds_train_set.wav -> Bus [CONFIDENT] | top-k: Bus (99.9%), Car (0.1%), Train (0.0%)
+Training AudioMultiModalNet on cuda (NVIDIA GeForce RTX 5060 Ti) | params=693,089 | amp=True | modalities=4 (['log_mel', 'mfcc', 'cqt', 'waveform']) from 4 features | classes=8 (['Airplane:Normal', 'Bicycles:Normal', 'Bus:Normal', 'Car:Internal Combustion', 'Helicopter:Normal', 'Motorcycle:Normal', 'Train:Overground', 'Truck:Normal']) | samples: train=6802, val=852 | batch_size=32, epochs=500
+Epoch 001/500 | train_loss=1.0442 train_acc=0.8373 | val_loss=0.2440 val_acc=0.9519 val_macro_f1=0.8887
+Epoch 002/500 | train_loss=0.7327 train_acc=0.9284 | val_loss=0.1814 val_acc=0.9577 val_macro_f1=0.8980
+Epoch 003/500 | train_loss=0.6722 train_acc=0.9433 | val_loss=0.1552 val_acc=0.9730 val_macro_f1=0.9242
+Epoch 004/500 | train_loss=0.6253 train_acc=0.9507 | val_loss=0.1364 val_acc=0.9765 val_macro_f1=0.9434
+Epoch 005/500 | train_loss=0.6005 train_acc=0.9597 | val_loss=0.1326 val_acc=0.9812 val_macro_f1=0.9548
+Epoch 006/500 | train_loss=0.5755 train_acc=0.9672 | val_loss=0.1390 val_acc=0.9812 val_macro_f1=0.9483
+Epoch 007/500 | train_loss=0.5635 train_acc=0.9704 | val_loss=0.1302 val_acc=0.9824 val_macro_f1=0.9561
+Epoch 008/500 | train_loss=0.5389 train_acc=0.9766 | val_loss=0.1193 val_acc=0.9847 val_macro_f1=0.9575
+Epoch 009/500 | train_loss=0.5385 train_acc=0.9771 | val_loss=0.1383 val_acc=0.9812 val_macro_f1=0.9598
+Epoch 010/500 | train_loss=0.5321 train_acc=0.9766 | val_loss=0.1501 val_acc=0.9800 val_macro_f1=0.9662
+Epoch 011/500 | train_loss=0.5245 train_acc=0.9790 | val_loss=0.0960 val_acc=0.9894 val_macro_f1=0.9778
+Epoch 012/500 | train_loss=0.5117 train_acc=0.9813 | val_loss=0.1112 val_acc=0.9859 val_macro_f1=0.9694
+Epoch 013/500 | train_loss=0.5126 train_acc=0.9812 | val_loss=0.1375 val_acc=0.9883 val_macro_f1=0.9718
+Epoch 014/500 | train_loss=0.5028 train_acc=0.9841 | val_loss=0.1458 val_acc=0.9824 val_macro_f1=0.9542
+Epoch 015/500 | train_loss=0.5132 train_acc=0.9809 | val_loss=0.1197 val_acc=0.9918 val_macro_f1=0.9810
+Epoch 016/500 | train_loss=0.4898 train_acc=0.9866 | val_loss=0.1303 val_acc=0.9871 val_macro_f1=0.9660
+Epoch 017/500 | train_loss=0.4910 train_acc=0.9849 | val_loss=0.1571 val_acc=0.9871 val_macro_f1=0.9689
+Epoch 018/500 | train_loss=0.4857 train_acc=0.9884 | val_loss=0.1139 val_acc=0.9859 val_macro_f1=0.9660
+Epoch 019/500 | train_loss=0.4804 train_acc=0.9887 | val_loss=0.1078 val_acc=0.9906 val_macro_f1=0.9786
+Epoch 020/500 | train_loss=0.4785 train_acc=0.9891 | val_loss=0.1308 val_acc=0.9894 val_macro_f1=0.9760
+Epoch 021/500 | train_loss=0.4653 train_acc=0.9916 | val_loss=0.1041 val_acc=0.9930 val_macro_f1=0.9811
+Epoch 022/500 | train_loss=0.4512 train_acc=0.9944 | val_loss=0.1145 val_acc=0.9930 val_macro_f1=0.9829
+Epoch 023/500 | train_loss=0.4479 train_acc=0.9954 | val_loss=0.1154 val_acc=0.9906 val_macro_f1=0.9769
+Epoch 024/500 | train_loss=0.4500 train_acc=0.9954 | val_loss=0.1228 val_acc=0.9941 val_macro_f1=0.9860
+Epoch 025/500 | train_loss=0.4560 train_acc=0.9935 | val_loss=0.1159 val_acc=0.9918 val_macro_f1=0.9808
+Epoch 026/500 | train_loss=0.4407 train_acc=0.9974 | val_loss=0.1095 val_acc=0.9918 val_macro_f1=0.9750
+Epoch 027/500 | train_loss=0.4450 train_acc=0.9950 | val_loss=0.1094 val_acc=0.9941 val_macro_f1=0.9862
+Epoch 028/500 | train_loss=0.4469 train_acc=0.9959 | val_loss=0.1204 val_acc=0.9894 val_macro_f1=0.9716
+Epoch 029/500 | train_loss=0.4446 train_acc=0.9974 | val_loss=0.1208 val_acc=0.9894 val_macro_f1=0.9730
+Epoch 030/500 | train_loss=0.4420 train_acc=0.9963 | val_loss=0.1084 val_acc=0.9930 val_macro_f1=0.9822
+Epoch 031/500 | train_loss=0.4367 train_acc=0.9979 | val_loss=0.1067 val_acc=0.9930 val_macro_f1=0.9842
+Epoch 032/500 | train_loss=0.4355 train_acc=0.9975 | val_loss=0.1076 val_acc=0.9918 val_macro_f1=0.9809
+Epoch 033/500 | train_loss=0.4349 train_acc=0.9984 | val_loss=0.1073 val_acc=0.9941 val_macro_f1=0.9851
+Epoch 034/500 | train_loss=0.4320 train_acc=0.9987 | val_loss=0.1104 val_acc=0.9906 val_macro_f1=0.9773
+Epoch 035/500 | train_loss=0.4354 train_acc=0.9979 | val_loss=0.1183 val_acc=0.9918 val_macro_f1=0.9794
+Epoch 036/500 | train_loss=0.4340 train_acc=0.9979 | val_loss=0.1142 val_acc=0.9906 val_macro_f1=0.9699
+Epoch 037/500 | train_loss=0.4331 train_acc=0.9976 | val_loss=0.1094 val_acc=0.9930 val_macro_f1=0.9793
+Epoch 038/500 | train_loss=0.4327 train_acc=0.9987 | val_loss=0.1181 val_acc=0.9894 val_macro_f1=0.9712
+Epoch 039/500 | train_loss=0.4327 train_acc=0.9981 | val_loss=0.1108 val_acc=0.9941 val_macro_f1=0.9876
+Epoch 040/500 | train_loss=0.4320 train_acc=0.9982 | val_loss=0.1138 val_acc=0.9930 val_macro_f1=0.9828
+Epoch 041/500 | train_loss=0.4301 train_acc=0.9988 | val_loss=0.1118 val_acc=0.9930 val_macro_f1=0.9847
+Epoch 042/500 | train_loss=0.4285 train_acc=0.9993 | val_loss=0.1070 val_acc=0.9930 val_macro_f1=0.9836
+Epoch 043/500 | train_loss=0.4290 train_acc=0.9987 | val_loss=0.1095 val_acc=0.9918 val_macro_f1=0.9795
+Epoch 044/500 | train_loss=0.4312 train_acc=0.9988 | val_loss=0.1093 val_acc=0.9953 val_macro_f1=0.9897
+Epoch 045/500 | train_loss=0.4289 train_acc=0.9987 | val_loss=0.1177 val_acc=0.9953 val_macro_f1=0.9891
+Epoch 046/500 | train_loss=0.4314 train_acc=0.9984 | val_loss=0.1173 val_acc=0.9941 val_macro_f1=0.9868
+Epoch 047/500 | train_loss=0.4280 train_acc=0.9988 | val_loss=0.1076 val_acc=0.9965 val_macro_f1=0.9921
+Epoch 048/500 | train_loss=0.4295 train_acc=0.9984 | val_loss=0.1091 val_acc=0.9965 val_macro_f1=0.9921
+Epoch 049/500 | train_loss=0.4276 train_acc=0.9993 | val_loss=0.1103 val_acc=0.9941 val_macro_f1=0.9852
+Epoch 050/500 | train_loss=0.4265 train_acc=0.9991 | val_loss=0.1109 val_acc=0.9941 val_macro_f1=0.9845
+Epoch 051/500 | train_loss=0.4270 train_acc=0.9988 | val_loss=0.1104 val_acc=0.9953 val_macro_f1=0.9891
+Epoch 052/500 | train_loss=0.4277 train_acc=0.9991 | val_loss=0.1066 val_acc=0.9965 val_macro_f1=0.9921
+Epoch 053/500 | train_loss=0.4276 train_acc=0.9990 | val_loss=0.1177 val_acc=0.9953 val_macro_f1=0.9876
+Epoch 054/500 | train_loss=0.4260 train_acc=0.9993 | val_loss=0.1133 val_acc=0.9965 val_macro_f1=0.9921
+Epoch 055/500 | train_loss=0.4273 train_acc=0.9993 | val_loss=0.1138 val_acc=0.9941 val_macro_f1=0.9876
+Epoch 056/500 | train_loss=0.4253 train_acc=0.9999 | val_loss=0.1090 val_acc=0.9965 val_macro_f1=0.9921
+Epoch 057/500 | train_loss=0.4260 train_acc=0.9991 | val_loss=0.1140 val_acc=0.9965 val_macro_f1=0.9921
+Epoch 058/500 | train_loss=0.4256 train_acc=0.9994 | val_loss=0.1079 val_acc=0.9965 val_macro_f1=0.9921
+Epoch 059/500 | train_loss=0.4252 train_acc=0.9997 | val_loss=0.1068 val_acc=0.9965 val_macro_f1=0.9921
+Epoch 060/500 | train_loss=0.4274 train_acc=0.9991 | val_loss=0.1094 val_acc=0.9965 val_macro_f1=0.9921
+Epoch 061/500 | train_loss=0.4262 train_acc=0.9993 | val_loss=0.1104 val_acc=0.9965 val_macro_f1=0.9921
+Epoch 062/500 | train_loss=0.4265 train_acc=0.9993 | val_loss=0.1103 val_acc=0.9953 val_macro_f1=0.9890
+Epoch 063/500 | train_loss=0.4262 train_acc=0.9987 | val_loss=0.1100 val_acc=0.9953 val_macro_f1=0.9890
+Epoch 064/500 | train_loss=0.4258 train_acc=0.9993 | val_loss=0.1101 val_acc=0.9953 val_macro_f1=0.9890
+Epoch 065/500 | train_loss=0.4257 train_acc=0.9991 | val_loss=0.1110 val_acc=0.9965 val_macro_f1=0.9921
+Epoch 066/500 | train_loss=0.4249 train_acc=0.9993 | val_loss=0.1089 val_acc=0.9965 val_macro_f1=0.9921
+Epoch 067/500 | train_loss=0.4247 train_acc=0.9999 | val_loss=0.1102 val_acc=0.9965 val_macro_f1=0.9921
+Early stopping triggered at epoch 67 (best epoch=52, best val_macro_f1=0.9921).
+Saved Multi-Modal checkpoint to 'artifacts\models\c\multi_modal\best_model.pt' (best_epoch=52, val_macro_f1=0.9921, temperature=0.5064, val_ECE: 0.0874 -> 0.0043).
+
+Multi-Modal Test Evaluation (852 samples, T=0.5064):
+  Accuracy=0.9953 | Balanced Acc=0.9934 | Macro-F1=0.9889 | Weighted-F1=0.9953 | ECE=0.0050
+  Mean Conf (correct=0.9961, incorrect=0.7762) | Low-Conf Rate (<0.70)=0.0035
+  Modality Importance: log_mel=37.2%, mfcc=28.2%, waveform=22.9%, cqt=11.8%
+                         precision    recall  f1-score   support
+
+        Airplane:Normal       0.98      1.00      0.99        61
+        Bicycles:Normal       1.00      1.00      1.00        56
+             Bus:Normal       1.00      1.00      1.00       380
+Car:Internal Combustion       0.95      1.00      0.98        21
+      Helicopter:Normal       0.94      1.00      0.97        32
+      Motorcycle:Normal       1.00      1.00      1.00        48
+       Train:Overground       1.00      0.99      1.00       230
+           Truck:Normal       1.00      0.96      0.98        24
+
+               accuracy                           1.00       852
+              macro avg       0.98      0.99      0.99       852
+           weighted avg       1.00      1.00      1.00       852
+
+
+Sample Predictions (15 clip(s)):
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix1780__final-vehicle-sounds_train_set.wav -> Airplane:Normal [LOW_CONF] | top-k: Airplane:Normal (63.6%), Train:Overground (30.7%), Helicopter:Normal (4.0%)
+  [true=Bus:Normal] D:\c\Bus\Normal\bus_mix3993__final-vehicle-sounds_train_set.wav -> Airplane:Normal [CONFIDENT] | top-k: Airplane:Normal (91.3%), Bus:Normal (6.2%), Car:Internal Combustion (0.9%)
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix1620__final-vehicle-sounds_test_set.wav -> Airplane:Normal [CONFIDENT] | top-k: Airplane:Normal (79.9%), Train:Overground (16.5%), Helicopter:Normal (1.7%)
+  [true=Helicopter:Normal] D:\c\Helicopter\Normal\Helicopter_mix60__final-vehicle-sounds_train_set.wav -> Helicopter:Normal [CONFIDENT] | top-k: Helicopter:Normal (100.0%), Car:Internal Combustion (0.0%), Airplane:Normal (0.0%)
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix773__final-vehicle-sounds_train_set.wav -> Airplane:Normal [CONFIDENT] | top-k: Airplane:Normal (73.5%), Train:Overground (20.6%), Helicopter:Normal (4.1%)
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix564__final-vehicle-sounds_test_set.wav -> Airplane:Normal [CONFIDENT] | top-k: Airplane:Normal (98.0%), Helicopter:Normal (1.4%), Motorcycle:Normal (0.2%)
+  [true=Bus:Normal] D:\c\Bus\Normal\bus_mix97__final-vehicle-sounds_train_set.wav -> Airplane:Normal [CONFIDENT] | top-k: Airplane:Normal (97.4%), Bus:Normal (1.5%), Car:Internal Combustion (0.4%)
+  [true=Helicopter:Normal] D:\c\Helicopter\Normal\Helicopter_mix243__final-vehicle-sounds_train_set.wav -> Helicopter:Normal [CONFIDENT] | top-k: Helicopter:Normal (99.1%), Airplane:Normal (0.9%), Car:Internal Combustion (0.0%)
+  [true=Bicycles:Normal] D:\c\Bicycles\Normal\Bics_mix308__final-vehicle-sounds_train_set.wav -> Bicycles:Normal [CONFIDENT] | top-k: Bicycles:Normal (96.6%), Airplane:Normal (1.3%), Car:Internal Combustion (0.8%)
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix1036__final-vehicle-sounds_train_set.wav -> Airplane:Normal [CONFIDENT] | top-k: Airplane:Normal (70.1%), Train:Overground (25.7%), Helicopter:Normal (2.4%)
+  [true=Motorcycle:Normal] D:\c\Motorcycle\Normal\Motocycles_mix236__final-vehicle-sounds_train_set.wav -> Motorcycle:Normal [LOW_CONF] | top-k: Motorcycle:Normal (42.9%), Airplane:Normal (31.8%), Car:Internal Combustion (11.9%)
+  [true=Bus:Normal] D:\c\Bus\Normal\bus_mix156__final-vehicle-sounds_test_set.wav -> Airplane:Normal [CONFIDENT] | top-k: Airplane:Normal (99.4%), Car:Internal Combustion (0.2%), Motorcycle:Normal (0.2%)
+  [true=Bus:Normal] D:\c\Bus\Normal\bus_mix3325__final-vehicle-sounds_train_set.wav -> Airplane:Normal [CONFIDENT] | top-k: Airplane:Normal (98.4%), Bus:Normal (0.9%), Motorcycle:Normal (0.3%)
+  [true=Car:Internal Combustion] D:\c\Car\Internal Combustion\Cars_mix53__final-vehicle-sounds_train_set.wav -> Airplane:Normal [CONFIDENT] | top-k: Airplane:Normal (99.8%), Car:Internal Combustion (0.1%), Truck:Normal (0.0%)
+  [true=Train:Overground] D:\c\Train\Overground\Train_mix1297__final-vehicle-sounds_train_set.wav -> Train:Overground [LOW_CONF] | top-k: Train:Overground (58.1%), Airplane:Normal (37.5%), Helicopter:Normal (2.2%)
