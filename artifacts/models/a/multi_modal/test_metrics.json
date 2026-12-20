@@ -1,0 +1,214 @@
+{
+  "num_test_samples": 748,
+  "num_classes": 7,
+  "target_classes": [
+    "Bus:Normal",
+    "Car:Internal Combustion",
+    "Motorcycle:Chopper",
+    "Motorcycle:Normal",
+    "Train:Overground",
+    "Train:Tram",
+    "Truck:Normal"
+  ],
+  "active_features": [
+    "log_mel",
+    "mfcc",
+    "cqt",
+    "waveform"
+  ],
+  "modality_names": [
+    "log_mel",
+    "mfcc",
+    "cqt",
+    "waveform"
+  ],
+  "temperature": 0.4944460988044739,
+  "confidence_threshold": 0.7,
+  "accuracy": 0.8970588235294118,
+  "balanced_accuracy": 0.8813606510946878,
+  "macro_f1": 0.8063295794040112,
+  "weighted_f1": 0.899975706675856,
+  "ece": 0.02031161879154448,
+  "mean_confidence_correct": 0.9264085292816162,
+  "mean_confidence_incorrect": 0.7420530915260315,
+  "low_confidence_rate": 0.08021390374331551,
+  "num_misclassified": 77,
+  "modality_importance": {
+    "log_mel": 0.3682871162891388,
+    "mfcc": 0.19923222064971924,
+    "cqt": 0.119827039539814,
+    "waveform": 0.31265366077423096
+  },
+  "per_class_modality_importance": {
+    "Bus:Normal": {
+      "log_mel": 0.3733403980731964,
+      "mfcc": 0.11798830330371857,
+      "cqt": 0.13891124725341797,
+      "waveform": 0.36976006627082825
+    },
+    "Car:Internal Combustion": {
+      "log_mel": 0.4618203639984131,
+      "mfcc": 0.14378441870212555,
+      "cqt": 0.09819276630878448,
+      "waveform": 0.2962024509906769
+    },
+    "Motorcycle:Chopper": {
+      "log_mel": 0.1540166139602661,
+      "mfcc": 0.13443386554718018,
+      "cqt": 0.045011941343545914,
+      "waveform": 0.6665376424789429
+    },
+    "Motorcycle:Normal": {
+      "log_mel": 0.1789053976535797,
+      "mfcc": 0.3163066804409027,
+      "cqt": 0.40506109595298767,
+      "waveform": 0.09972681105136871
+    },
+    "Train:Overground": {
+      "log_mel": 0.2915611267089844,
+      "mfcc": 0.21931903064250946,
+      "cqt": 0.2606526017189026,
+      "waveform": 0.22846725583076477
+    },
+    "Train:Tram": {
+      "log_mel": 0.2553131580352783,
+      "mfcc": 0.30631887912750244,
+      "cqt": 0.1315208524465561,
+      "waveform": 0.3068470358848572
+    },
+    "Truck:Normal": {
+      "log_mel": 0.3944089412689209,
+      "mfcc": 0.1703386902809143,
+      "cqt": 0.11358088254928589,
+      "waveform": 0.3216715157032013
+    }
+  },
+  "classification_report": {
+    "Bus:Normal": {
+      "precision": 0.7337662337662337,
+      "recall": 0.849624060150376,
+      "f1-score": 0.7874564459930313,
+      "support": 133.0
+    },
+    "Car:Internal Combustion": {
+      "precision": 0.922360248447205,
+      "recall": 0.8865671641791045,
+      "f1-score": 0.9041095890410958,
+      "support": 335.0
+    },
+    "Motorcycle:Chopper": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 2.0
+    },
+    "Motorcycle:Normal": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 5.0
+    },
+    "Train:Overground": {
+      "precision": 0.25,
+      "recall": 0.5,
+      "f1-score": 0.3333333333333333,
+      "support": 2.0
+    },
+    "Train:Tram": {
+      "precision": 0.972972972972973,
+      "recall": 0.9333333333333333,
+      "f1-score": 0.9527410207939508,
+      "support": 270.0
+    },
+    "Truck:Normal": {
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1-score": 0.6666666666666666,
+      "support": 1.0
+    },
+    "accuracy": 0.8970588235294118,
+    "macro avg": {
+      "precision": 0.7684427793123445,
+      "recall": 0.8813606510946878,
+      "f1-score": 0.8063295794040112,
+      "support": 748.0
+    },
+    "weighted avg": {
+      "precision": 0.9054602874644725,
+      "recall": 0.8970588235294118,
+      "f1-score": 0.899975706675856,
+      "support": 748.0
+    }
+  },
+  "confusion_matrix": [
+    [
+      113,
+      17,
+      0,
+      0,
+      0,
+      3,
+      0
+    ],
+    [
+      35,
+      297,
+      0,
+      0,
+      0,
+      3,
+      0
+    ],
+    [
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      5,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      0
+    ],
+    [
+      6,
+      8,
+      0,
+      0,
+      3,
+      252,
+      1
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1
+    ]
+  ],
+  "artifacts": {
+    "metrics_json": "C:\\Users\\Kasta\\OneDrive\\Documents\\TUNI\\COMP.SGN.120\\COMP_SGN_120_Group_Project_private\\artifacts\\models\\a\\multi_modal\\test_metrics.json",
+    "confusion_matrix_png": "C:\\Users\\Kasta\\OneDrive\\Documents\\TUNI\\COMP.SGN.120\\COMP_SGN_120_Group_Project_private\\artifacts\\models\\a\\multi_modal\\confusion_matrix.png",
+    "modality_importance_png": "C:\\Users\\Kasta\\OneDrive\\Documents\\TUNI\\COMP.SGN.120\\COMP_SGN_120_Group_Project_private\\artifacts\\models\\a\\multi_modal\\modality_importance.png",
+    "misclassified_csv": "C:\\Users\\Kasta\\OneDrive\\Documents\\TUNI\\COMP.SGN.120\\COMP_SGN_120_Group_Project_private\\artifacts\\models\\a\\multi_modal\\misclassified_samples.csv"
+  }
+}

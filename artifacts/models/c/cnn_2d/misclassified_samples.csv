@@ -1,0 +1,2 @@
+sample_index,true_label,predicted_label,confidence,true_label_prob
+92,Train,Car,0.6623435616493225,0.31097233295440674

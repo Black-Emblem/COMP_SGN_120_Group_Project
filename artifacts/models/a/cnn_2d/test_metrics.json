@@ -1,0 +1,71 @@
+{
+  "checkpoint_path": "C:\\Users\\Kasta\\OneDrive\\Documents\\TUNI\\COMP.SGN.120\\COMP_SGN_120_Group_Project_private\\artifacts\\models\\a\\cnn_2d\\best_model.pt",
+  "feature_name": "log_mel",
+  "label_level": "class",
+  "num_test_samples": 740,
+  "num_errors": 23,
+  "temperature": 0.7177515625953674,
+  "confidence_threshold": 0.7,
+  "accuracy": 0.9689189189189189,
+  "balanced_accuracy": 0.9585186077573212,
+  "macro_f1": 0.9601118934038005,
+  "weighted_f1": 0.9688895385525352,
+  "mean_confidence_correct": 0.9685577750205994,
+  "mean_confidence_incorrect": 0.7999989986419678,
+  "low_confidence_rate": 0.025675675675675677,
+  "target_classes": [
+    "Train",
+    "Bus",
+    "Car"
+  ],
+  "confusion_matrix": [
+    [
+      270,
+      1,
+      1
+    ],
+    [
+      0,
+      121,
+      12
+    ],
+    [
+      0,
+      9,
+      326
+    ]
+  ],
+  "classification_report": {
+    "Train": {
+      "precision": 1.0,
+      "recall": 0.9926470588235294,
+      "f1-score": 0.996309963099631,
+      "support": 272.0
+    },
+    "Bus": {
+      "precision": 0.9236641221374046,
+      "recall": 0.9097744360902256,
+      "f1-score": 0.9166666666666666,
+      "support": 133.0
+    },
+    "Car": {
+      "precision": 0.9616519174041298,
+      "recall": 0.9731343283582089,
+      "f1-score": 0.9673590504451038,
+      "support": 335.0
+    },
+    "accuracy": 0.9689189189189189,
+    "macro avg": {
+      "precision": 0.9617720131805115,
+      "recall": 0.9585186077573212,
+      "f1-score": 0.9601118934038005,
+      "support": 740.0
+    },
+    "weighted avg": {
+      "precision": 0.9689198926684572,
+      "recall": 0.9689189189189189,
+      "f1-score": 0.9688895385525352,
+      "support": 740.0
+    }
+  }
+}

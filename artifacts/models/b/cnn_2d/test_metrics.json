@@ -1,0 +1,71 @@
+{
+  "checkpoint_path": "C:\\Users\\Kasta\\OneDrive\\Documents\\TUNI\\COMP.SGN.120\\COMP_SGN_120_Group_Project_private\\artifacts\\models\\b\\cnn_2d\\best_model.pt",
+  "feature_name": "log_mel",
+  "label_level": "class",
+  "num_test_samples": 15,
+  "num_errors": 0,
+  "temperature": 0.32686036825180054,
+  "confidence_threshold": 0.7,
+  "accuracy": 1.0,
+  "balanced_accuracy": 1.0,
+  "macro_f1": 1.0,
+  "weighted_f1": 1.0,
+  "mean_confidence_correct": 0.9999474883079529,
+  "mean_confidence_incorrect": 0.0,
+  "low_confidence_rate": 0.0,
+  "target_classes": [
+    "Train",
+    "Bus",
+    "Car"
+  ],
+  "confusion_matrix": [
+    [
+      2,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      0
+    ],
+    [
+      0,
+      0,
+      12
+    ]
+  ],
+  "classification_report": {
+    "Train": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 2.0
+    },
+    "Bus": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 1.0
+    },
+    "Car": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 12.0
+    },
+    "accuracy": 1.0,
+    "macro avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 15.0
+    },
+    "weighted avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 15.0
+    }
+  }
+}
